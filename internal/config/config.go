@@ -1,0 +1,124 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Apps []AppConfig
+}
+
+type AppConfig struct {
+	// read from kinfra.yaml
+	Name    string `yaml:"name" json:"name"`
+	Branch  string `yaml:"branch" json:"branch"`
+	Compose string `yaml:"compose" json:"compose"`
+
+	// determined by kinfra add
+	URL    string `yaml:"-" json:"url"`
+	Public bool   `yaml:"-" json:"public"`
+}
+
+// returns path to ~/.kinfra/config.json
+func configPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(home, ".kinfra", "config.json"), nil
+}
+
+func ReadConfig() (*Config, error) {
+	config := &Config{
+		Apps: []AppConfig{},
+	}
+
+	// get path to the config file
+	path, err := configPath()
+	if err != nil {
+		return nil, err
+	}
+
+	// read the data from file
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return config, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// unmarshal the file
+	if err := json.Unmarshal(data, &config.Apps); err != nil {
+		return nil, fmt.Errorf("invalid config.json: %w", err)
+	}
+
+	return config, nil
+}
+
+func ReadAppConfig(path string) (AppConfig, error) {
+	var app AppConfig
+
+	// read the data from the file
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return app, err
+	}
+
+	// unmarshal the file
+	if err := yaml.Unmarshal(data, &app); err != nil {
+		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
+	}
+
+	return app, nil
+}
+
+func (c *Config) AddConfig(app AppConfig) error {
+	// must contain an application url (should be final check once gotten to this point)
+	if app.URL == "" {
+		return errors.New("application URL cannot be empty")
+	}
+
+	// verify this application isn't already registered
+	for _, existing := range c.Apps {
+		if existing.URL == app.URL {
+			return fmt.Errorf("application %q is already registered", app.URL)
+		}
+	}
+
+	c.Apps = append(c.Apps, app)
+	return nil
+}
+
+func (c *Config) WriteConfig() error {
+	path, err := configPath()
+	if err != nil {
+		return err
+	}
+
+	// make parent folder if it does not already exist
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+
+	// to write an empty array to json if nothing exists
+	if c.Apps == nil {
+		c.Apps = []AppConfig{}
+	}
+
+	// serialize into json with indent of 2 spaces
+	data, err := json.MarshalIndent(c.Apps, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	// write data (and new line) to path
+	return os.WriteFile(path, append(data, '\n'), 0600)
+}
