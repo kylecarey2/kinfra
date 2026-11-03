@@ -83,6 +83,17 @@ func (s *State) UpsertAppState(appState AppState) error {
 	return nil
 }
 
+func (s *State) GetAppState(name string) (AppState, error) {
+	// find appState from name
+	for _, app := range s.Apps {
+		if app.Name == name {
+			return app, nil
+		}
+	}
+
+	return AppState{}, fmt.Errorf("state of app name '%w' does not exist", name)
+}
+
 func (s *State) WriteState() error {
 	path, err := statePath()
 	if err != nil {
