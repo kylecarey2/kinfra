@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/kylecarey2/kinfra/internal/util"
 	"gopkg.in/yaml.v3"
 )
 
@@ -27,12 +28,12 @@ type AppConfig struct {
 
 // returns path to ~/.kinfra/config.json
 func configPath() (string, error) {
-	home, err := os.UserHomeDir()
+	basePath, err := util.GetBasePath()
 	if err != nil {
 		return "", err
 	}
 
-	return filepath.Join(home, ".kinfra", "config.json"), nil
+	return filepath.Join(basePath, "config.json"), nil
 }
 
 func ReadConfig() (*Config, error) {
