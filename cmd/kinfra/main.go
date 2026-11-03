@@ -1,7 +1,15 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+
+	"github.com/kylecarey2/kinfra/internal/cli"
+)
 
 func main() {
-	fmt.Println("Hello from Kinfra, the simplest deployment tool!")
+	if err := cli.NewRootCommand().Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
