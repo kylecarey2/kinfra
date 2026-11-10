@@ -10,8 +10,9 @@ import (
 var ErrInvalidGithubURL = errors.New("invalid GitHub URL")
 
 type GithubInformation struct {
-	RepoName string
-	Owner    string
+	CleanedUrl string
+	RepoName   string
+	Owner      string
 }
 
 func ParseGithubUrl(rawURL string) (*GithubInformation, error) {
@@ -37,9 +38,6 @@ func ParseGithubUrl(rawURL string) (*GithubInformation, error) {
 	if !strings.EqualFold(parsed.Host, "github.com") {
 		return nil, fmt.Errorf("%w: host must be github.com", ErrInvalidGithubURL)
 	}
-	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, fmt.Errorf("%w: query parameters and fragments are not supported", ErrInvalidGithubURL)
-	}
 
 	// get the <owner>/<repository> part of the url
 	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
@@ -53,8 +51,11 @@ func ParseGithubUrl(rawURL string) (*GithubInformation, error) {
 		return nil, fmt.Errorf("%w: repository name is empty", ErrInvalidGithubURL)
 	}
 
+	cleanedURL := fmt.Sprintf("https://github.com/%s/%s", parts[0], repo)
+
 	return &GithubInformation{
-		Owner:    parts[0],
-		RepoName: repo,
+		CleanedUrl: cleanedURL,
+		Owner:      parts[0],
+		RepoName:   repo,
 	}, nil
 }
