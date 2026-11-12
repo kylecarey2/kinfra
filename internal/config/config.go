@@ -23,8 +23,8 @@ type AppConfig struct {
 
 	// determined by kinfra add
 	URL      string `yaml:"-" json:"url"`
-	RepoName string `yaml:"-" json:"Repo"`
-	Owner    string `yaml:"-" json:"Owner"`
+	RepoName string `yaml:"-" json:"repo"`
+	Owner    string `yaml:"-" json:"owner"`
 }
 
 // returns path to ~/.kinfra/config.json
