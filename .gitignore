@@ -1,4 +1,4 @@
 /bin/
 *.out
 .env
-/notes/
+/local/

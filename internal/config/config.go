@@ -22,8 +22,9 @@ type AppConfig struct {
 	Compose string `yaml:"compose" json:"compose"`
 
 	// determined by kinfra add
-	URL    string `yaml:"-" json:"url"`
-	Public bool   `yaml:"-" json:"public"`
+	URL      string `yaml:"-" json:"url"`
+	RepoName string `yaml:"-" json:"repo"`
+	Owner    string `yaml:"-" json:"owner"`
 }
 
 // returns path to ~/.kinfra/config.json
@@ -91,6 +92,9 @@ func (c *Config) AddConfig(app AppConfig) error {
 	for _, existing := range c.Apps {
 		if existing.URL == app.URL {
 			return fmt.Errorf("application %q is already registered", app.URL)
+		}
+		if existing.Name == app.Name {
+			return fmt.Errorf("application %q already registered/exists", app.Name)
 		}
 	}
 
