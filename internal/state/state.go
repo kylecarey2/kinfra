@@ -29,6 +29,7 @@ type AppState struct {
 	OperationID    string    `json:"operationId,omitempty"`
 	TargetCommit   string    `json:"targetCommit,omitempty"`
 	DeployedCommit string    `json:"deployedCommit,omitempty"`
+	InitialCommit  string    `json:"initialCommit,omitempty"`
 	StartedAt      time.Time `json:"startedAt,omitempty"`
 	DeployedAt     time.Time `json:"deployedAt,omitempty"`
 }
@@ -83,15 +84,15 @@ func (s *State) UpsertAppState(appState AppState) error {
 	return nil
 }
 
-func (s *State) GetAppState(name string) (AppState, error) {
+func (s *State) GetAppState(name string) (*AppState, error) {
 	// find appState from name
-	for _, app := range s.Apps {
-		if app.Name == name {
-			return app, nil
+	for i := range len(s.Apps) {
+		if s.Apps[i].Name == name {
+			return &s.Apps[i], nil
 		}
 	}
 
-	return AppState{}, fmt.Errorf("state of app name '%w' does not exist", name)
+	return &AppState{}, fmt.Errorf("state of app name '%q' does not exist", name)
 }
 
 func (s *State) WriteState() error {

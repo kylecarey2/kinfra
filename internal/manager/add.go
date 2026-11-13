@@ -5,14 +5,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
+	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
 func (m *Manager) addLocked(url string, envPath string) error {
+	timeStart := time.Now()
+
 	// clone repository to temporary path for validation
 	tmpPath, remove, err := m.createTempClone(url)
 	if err != nil {
@@ -42,7 +46,8 @@ func (m *Manager) addLocked(url string, envPath string) error {
 	}
 
 	// move to actual dir
-	if _, err := m.moveToAppDir(tmpPath, cfg.Name); err != nil {
+	appPath, err := m.moveToAppDir(tmpPath, cfg.Name)
+	if err != nil {
 		return err
 	}
 
@@ -80,7 +85,25 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		return err
 	}
 
-	return nil
+	// create new state
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+
+	commit, _ := git.GetCurrentCommit(appPath) // this shouldn't be an issue...
+	appState := state.AppState{
+		Name:           cfg.Name,
+		Status:         state.Deployed,
+		StartedAt:      timeStart,
+		DeployedAt:     time.Now(),
+		DeployedCommit: commit,
+		TargetCommit:   commit,
+		InitialCommit:  commit,
+	}
+
+	current.UpsertAppState(appState)
+	return current.WriteState()
 }
 
 func (m *Manager) createTempClone(url string) (string, func(), error) {

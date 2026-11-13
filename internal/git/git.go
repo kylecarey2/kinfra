@@ -67,6 +67,23 @@ func Clone(ctx context.Context, url string, branch string, dest string) error {
 	return nil
 }
 
+func GetCurrentCommit(repoPath string) (string, error) {
+	// create command
+	cmd := exec.Command(
+		"git",
+		"-C", repoPath,
+		"rev-parse",
+		"HEAD",
+	)
+
+	output, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(string(output)), nil
+}
+
 func newRemoteCommand(ctx context.Context, args ...string) *exec.Cmd {
 	// set git options
 	options := []string{
