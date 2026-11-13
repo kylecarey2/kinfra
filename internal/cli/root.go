@@ -26,7 +26,8 @@ func NewRootCommand() *cobra.Command {
 			}
 
 			app.URL = "github.com/kylecarey2/kc-api"
-			app.Public = true
+			app.Owner = "kylecarey2"
+			app.RepoName = "kc-api"
 
 			err = cfg.AddConfig(app)
 			if err != nil {
@@ -41,6 +42,8 @@ func NewRootCommand() *cobra.Command {
 			return nil
 		},
 	}
+
+	root.AddCommand(&AddCommand)
 
 	return root
 }

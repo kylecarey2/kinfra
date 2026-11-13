@@ -33,7 +33,7 @@ func GetAppPath(name string) (string, error) {
 }
 
 func GetEnvPath(name string) (string, error) {
-	base, err := getAppsPath()
+	base, err := GetBasePath()
 	if err != nil {
 		return "", err
 	}

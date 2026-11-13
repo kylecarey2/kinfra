@@ -5,10 +5,28 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/kylecarey2/kinfra/internal/config"
+	"github.com/kylecarey2/kinfra/internal/util"
 )
 
-// TODO: move envPath and dataPath strings into it's own handling so dont need to pass in, also make it off of the compose property in config
-func Deploy(ctx context.Context, appDir string, name string, envPath string, dataPath string) error {
+func Deploy(ctx context.Context, cfg config.AppConfig) error {
+	// get paths
+	appPath, err := util.GetAppPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	envPath, err := util.GetEnvPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	dataPath, err := util.GetDataPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
 	// ensure the deployment data directory exists
 	if err := os.MkdirAll(dataPath, 0750); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
@@ -17,15 +35,15 @@ func Deploy(ctx context.Context, appDir string, name string, envPath string, dat
 	cmd := exec.CommandContext(
 		ctx,
 		"docker", "compose",
-		"-f", "compose.yaml",
-		"-p", name, // keeps docker deployment same name
+		"-f", cfg.Compose,
+		"-p", cfg.Name, // keeps docker deployment same name
 		"--env-file", envPath,
 		"up", "-d", "--build", "--remove-orphans",
 	)
 
-	cmd.Dir = appDir // run this command in the directory of the app
+	cmd.Dir = appPath // run this command in the directory of the app
 
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
 		"KINFRA_ENV_FILE="+envPath,
 		"KINFRA_DATA_DIR="+dataPath,
 	)
