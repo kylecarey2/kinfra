@@ -2,6 +2,8 @@ package manager
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/git"
@@ -60,4 +62,64 @@ func (m *Manager) Deploy(name string, targetCommit string) error {
 	}
 
 	return m.deployLocked(cfg, targetCommit, policy)
+}
+
+func (m *Manager) Sync() error {
+	unlock, err := state.TryLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	// get config
+	cfg, err := config.ReadConfig()
+	if err != nil {
+		return err
+	}
+
+	currentState, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+
+	var globalErr error
+
+	// iterate over each app in config
+	for _, app := range cfg.Apps {
+		appState, err := currentState.GetAppState(app.Name)
+		if err != nil {
+			globalErr = errors.Join(
+				globalErr,
+				fmt.Errorf("sync app %q: %w", app.Name, err),
+			)
+			continue
+
+		}
+
+		if appState.Paused {
+			continue
+		}
+
+		// fetch most recent commit
+		commit, err := git.GetBranchCommit(context.Background(), app.URL, app.Branch)
+		if err != nil {
+			globalErr = errors.Join(
+				globalErr,
+				fmt.Errorf("sync app %q: %w", app.Name, err),
+			)
+			continue
+
+		}
+
+		if appState.Status == state.Deployed &&
+			appState.DeployedCommit == commit {
+			continue
+		}
+
+		if err = m.deployLocked(app, commit, PreservePause); err != nil {
+			globalErr = errors.Join(globalErr, err)
+		}
+	}
+
+	return globalErr
 }
