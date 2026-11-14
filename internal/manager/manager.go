@@ -47,13 +47,17 @@ func (m *Manager) Deploy(name string, targetCommit string) error {
 		return err
 	}
 
+	policy := ResumeAutomation // default to resuming
+
 	// get most recent commit
-	if targetCommit == "" {
+	if targetCommit != "" {
+		policy = PauseAutomation
+	} else {
 		targetCommit, err = git.GetBranchCommit(context.Background(), cfg.URL, cfg.Branch)
 		if err != nil {
 			return err
 		}
 	}
 
-	return m.deployLocked(cfg, targetCommit)
+	return m.deployLocked(cfg, targetCommit, policy)
 }

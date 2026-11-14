@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,13 +13,20 @@ import (
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
-func (m *Manager) deployLocked(cfg config.AppConfig, commit string) error {
+type PausePolicy int
+
+const (
+	PreservePause PausePolicy = iota
+	PauseAutomation
+	ResumeAutomation
+)
+
+func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy PausePolicy) error {
 	// get current state
 	current, err := state.ReadState()
 	if err != nil {
 		return err
 	}
-	defer current.WriteState()
 
 	appState, err := current.GetAppState(cfg.Name)
 	if err != nil {
@@ -29,6 +37,10 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string) error {
 	appState.TargetCommit = commit
 	appState.Status = state.Pending
 	appState.StartedAt = time.Now()
+
+	if pausePolicy == PauseAutomation {
+		appState.Paused = true
+	}
 
 	if err := current.WriteState(); err != nil {
 		return err
@@ -43,14 +55,13 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string) error {
 
 	// checkout the commit
 	if err := git.CheckoutCommit(context.Background(), appPath, commit); err != nil {
-		appState.Status = state.Failed
-		return err
+		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
 	// deploy with docker
 	if err := docker.Deploy(context.Background(), cfg); err != nil {
-		appState.Status = state.Failed
-		return fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
+		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
 	// write new state
@@ -58,5 +69,14 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string) error {
 	appState.DeployedCommit = commit
 	appState.DeployedAt = time.Now()
 
+	if pausePolicy == ResumeAutomation {
+		appState.Paused = false
+	}
+
+	return current.WriteState()
+}
+
+func writeFailedDeployment(current *state.State, appState *state.AppState) error {
+	appState.Status = state.Failed
 	return current.WriteState()
 }
