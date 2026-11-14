@@ -100,6 +100,7 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		DeployedCommit: commit,
 		TargetCommit:   commit,
 		InitialCommit:  commit,
+		Paused:         false,
 	}
 
 	current.UpsertAppState(appState)
