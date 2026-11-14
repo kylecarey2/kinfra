@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/kylecarey2/kinfra/internal/config"
+
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/state"
 )
@@ -122,4 +124,29 @@ func (m *Manager) Sync() error {
 	}
 
 	return globalErr
+}
+
+func (m *Manager) Status(w io.Writer) error {
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+
+	return m.printStatus(w, current.Apps)
+}
+
+func (m *Manager) AppStatus(name string, w io.Writer) error {
+	cfg, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	app, err := current.GetAppState(name)
+	if err != nil {
+		return err
+	}
+	return printAppStatus(w, cfg, *app)
 }
