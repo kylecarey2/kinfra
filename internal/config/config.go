@@ -127,3 +127,13 @@ func (c *Config) WriteConfig() error {
 	// write data (and new line) to path
 	return os.WriteFile(path, append(data, '\n'), 0600)
 }
+
+func (c *Config) GetConfig(name string) (AppConfig, error) {
+	for _, cfg := range c.Apps {
+		if cfg.Name == name {
+			return cfg, nil
+		}
+	}
+
+	return AppConfig{}, fmt.Errorf("app of name %q does not exist", name)
+}

@@ -67,6 +67,57 @@ func Clone(ctx context.Context, url string, branch string, dest string) error {
 	return nil
 }
 
+func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
+	// fetch the commit
+	fetch := newRemoteCommand(
+		ctx,
+		"-C", repoPath,
+		"fetch",
+		"--depth", "1",
+		"origin",
+		commit,
+	)
+
+	output, err := fetch.CombinedOutput()
+	if err != nil {
+		return remoteError("fetch", err, output)
+	}
+
+	// checkout commit locally
+	checkout := newRemoteCommand(
+		ctx,
+		"-C", repoPath,
+		"checkout",
+		"--force",
+		"--detach",
+		"FETCH_HEAD",
+	)
+
+	output, err = checkout.CombinedOutput()
+	if err != nil {
+		return remoteError("checkout", err, output)
+	}
+
+	return nil
+}
+
+func GetCurrentCommit(repoPath string) (string, error) {
+	// create command
+	cmd := exec.Command(
+		"git",
+		"-C", repoPath,
+		"rev-parse",
+		"HEAD",
+	)
+
+	output, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(string(output)), nil
+}
+
 func newRemoteCommand(ctx context.Context, args ...string) *exec.Cmd {
 	// set git options
 	options := []string{
