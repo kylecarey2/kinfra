@@ -9,6 +9,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
@@ -33,6 +34,8 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		return err
 	}
 
+	wasPaused := appState.Paused
+
 	// set pre-deploy state
 	appState.TargetCommit = commit
 	appState.Status = state.Pending
@@ -46,6 +49,11 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		return err
 	}
 
+	if pausePolicy == PauseAutomation && !wasPaused {
+		logger.Info(cfg.Name + ": Automatic deployments paused for the pinned commit")
+	}
+	logger.Info(cfg.Name + ": Deploying commit " + formatCommit(commit))
+
 	// get app path
 	appPath, err := util.GetAppPath(cfg.Name)
 	if err != nil {
@@ -58,11 +66,15 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
+	logger.Success(cfg.Name + ": Checked out commit " + formatCommit(commit))
+
 	// deploy with docker
 	if err := docker.Deploy(context.Background(), cfg); err != nil {
 		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
+
+	logger.Success(cfg.Name + ": Deployed containers")
 
 	// write new state
 	appState.Status = state.Deployed
@@ -73,7 +85,14 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		appState.Paused = false
 	}
 
-	return current.WriteState()
+	if err := current.WriteState(); err != nil {
+		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
+	}
+	if pausePolicy == ResumeAutomation && wasPaused {
+		logger.Info(cfg.Name + ": Automatic deployments resumed")
+	}
+	logger.Success(cfg.Name + ": Deployment complete")
+	return nil
 }
 
 func writeFailedDeployment(current *state.State, appState *state.AppState) error {

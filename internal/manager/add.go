@@ -10,12 +10,14 @@ import (
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
 func (m *Manager) addLocked(url string, envPath string) error {
 	timeStart := time.Now()
+	logger.Info("Adding application")
 
 	// clone repository to temporary path for validation
 	tmpPath, remove, err := m.createTempClone(url)
@@ -23,6 +25,7 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		return err
 	}
 	defer remove()
+	logger.Success("Cloned repository")
 
 	// create configuration
 	cfg, err := m.createAppConfig(tmpPath, url)
@@ -30,11 +33,15 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		return err
 	}
 
+	logger.Success(cfg.Name + ": Read kinfra.yaml")
+
 	// validate the docker compose file exists in repository
 	_, err = os.Lstat(filepath.Join(tmpPath, cfg.Compose))
 	if err != nil {
 		return fmt.Errorf("compose file does not exist: %w", err)
 	}
+
+	logger.Success(cfg.Name + ": Found " + cfg.Compose)
 
 	// read the provided env file, or use empty contents for --no-env
 	envData := []byte{}
@@ -63,6 +70,8 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		return fmt.Errorf("write environment file: %w", err)
 	}
 
+	logger.Success(cfg.Name + ": Prepared environment file")
+
 	// create data directory
 	dataPath, err := util.GetDataPath(cfg.Name)
 	if err != nil {
@@ -74,24 +83,30 @@ func (m *Manager) addLocked(url string, envPath string) error {
 	}
 
 	// deploy app
+	logger.Info(cfg.Name + ": Deploying containers")
 	err = docker.Deploy(context.Background(), cfg)
 	if err != nil {
 		return err
 	}
 
+	logger.Success(cfg.Name + ": Deployed containers")
+
 	// write config
 	err = m.config.WriteConfig()
 	if err != nil {
-		return err
+		return fmt.Errorf("containers deployed, but application configuration could not be saved: %w", err)
 	}
 
 	// create new state
 	current, err := state.ReadState()
 	if err != nil {
-		return err
+		return fmt.Errorf("containers deployed, but deployment state could not be read: %w", err)
 	}
 
-	commit, _ := git.GetCurrentCommit(appPath) // this shouldn't be an issue...
+	commit, err := git.GetCurrentCommit(appPath)
+	if err != nil {
+		return fmt.Errorf("containers deployed, but the deployed commit could not be read: %w", err)
+	}
 	appState := state.AppState{
 		Name:           cfg.Name,
 		Status:         state.Deployed,
@@ -104,7 +119,11 @@ func (m *Manager) addLocked(url string, envPath string) error {
 	}
 
 	current.UpsertAppState(appState)
-	return current.WriteState()
+	if err := current.WriteState(); err != nil {
+		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
+	}
+	logger.Success(cfg.Name + ": Added and deployed application")
+	return nil
 }
 
 func (m *Manager) createTempClone(url string) (string, func(), error) {
