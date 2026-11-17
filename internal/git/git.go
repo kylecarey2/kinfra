@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
@@ -33,6 +34,8 @@ func GetBranchCommit(ctx context.Context, url string, branch string) (string, er
 		}
 		return "", remoteError("ls-remote", err, stderr)
 	}
+
+	logger.Debug(string(output))
 
 	// ls-remote returns <HASH name> so ensure
 	fields := strings.Fields(string(output))
@@ -63,6 +66,7 @@ func Clone(ctx context.Context, url string, branch string, dest string) error {
 	if err != nil {
 		return remoteError("clone", err, output)
 	}
+	logger.Debug(string(output))
 
 	return nil
 }
@@ -82,6 +86,7 @@ func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
 	if err != nil {
 		return remoteError("fetch", err, output)
 	}
+	logger.Debug(string(output))
 
 	// checkout commit locally
 	checkout := newRemoteCommand(
@@ -97,6 +102,7 @@ func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
 	if err != nil {
 		return remoteError("checkout", err, output)
 	}
+	logger.Debug(string(output))
 
 	return nil
 }
@@ -115,6 +121,7 @@ func GetCurrentCommit(repoPath string) (string, error) {
 		return "", err
 	}
 
+	logger.Debug(string(output))
 	return strings.TrimSpace(string(output)), nil
 }
 
@@ -155,5 +162,5 @@ func remoteError(operation string, err error, output []byte) error {
 		message = strings.ReplaceAll(message, encoded, "[REDACTED]")
 		message = strings.ReplaceAll(message, pat, "[REDACTED]")
 	}
-	return fmt.Errorf("git %s failed: %w: %s (for private repositories, check KINFRA_GITHUB_PAT and its repository permissions)", operation, err, message)
+	return fmt.Errorf("git %s failed: %w\n%s", operation, err, message)
 }

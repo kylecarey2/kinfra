@@ -9,6 +9,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/config"
 
 	"github.com/kylecarey2/kinfra/internal/git"
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
 )
 
@@ -85,6 +86,7 @@ func (m *Manager) Sync() error {
 	}
 
 	var globalErr error
+	var deployed, unchanged, paused, failed int
 
 	// iterate over each app in config
 	for _, app := range cfg.Apps {
@@ -94,35 +96,46 @@ func (m *Manager) Sync() error {
 				globalErr,
 				fmt.Errorf("sync app %q: %w", app.Name, err),
 			)
+			failed++
 			continue
 
 		}
 
 		if appState.Paused {
+			logger.Debug(app.Name + ": Skipped because automatic deployments are paused")
+			paused++
 			continue
 		}
 
 		// fetch most recent commit
+		logger.Debug(app.Name + ": Checking branch " + app.Branch)
 		commit, err := git.GetBranchCommit(context.Background(), app.URL, app.Branch)
 		if err != nil {
 			globalErr = errors.Join(
 				globalErr,
 				fmt.Errorf("sync app %q: %w", app.Name, err),
 			)
+			failed++
 			continue
 
 		}
 
 		if appState.Status == state.Deployed &&
 			appState.DeployedCommit == commit {
+			logger.Debug(app.Name + ": No changes found")
+			unchanged++
 			continue
 		}
 
 		if err = m.deployLocked(app, commit, PreservePause); err != nil {
-			globalErr = errors.Join(globalErr, err)
+			globalErr = errors.Join(globalErr, fmt.Errorf("sync app %q: %w", app.Name, err))
+			failed++
+			continue
 		}
+		deployed++
 	}
 
+	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d failed", deployed, unchanged, paused, failed))
 	return globalErr
 }
 

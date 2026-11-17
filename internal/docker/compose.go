@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/kylecarey2/kinfra/internal/config"
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
@@ -48,11 +50,15 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		"KINFRA_DATA_DIR="+dataPath,
 	)
 
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("compose deployment failed: %w", err)
+	var output []byte
+	if logger.Verbose {
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		err = cmd.Run()
+	} else {
+		output, err = cmd.CombinedOutput()
+	}
+	if err != nil {
+		return fmt.Errorf("compose deployment failed: %w\n%s", err, strings.TrimSpace(string(output)))
 	}
 
 	return nil

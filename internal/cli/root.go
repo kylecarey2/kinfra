@@ -1,21 +1,24 @@
 package cli
 
 import (
-	"fmt"
-
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/spf13/cobra"
 )
 
 func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "kinfra",
-		Short: "A Git to Docker Compose deployment tool",
+		Use:           "kinfra",
+		Short:         "A Git to Docker Compose deployment tool",
+		SilenceErrors: true,
+		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			fmt.Println("Hello from Kinfra, the simplest deployment tool!")
-
+			logger.Info("Hello from Kinfra, the simplest deployment tool!")
+			logger.Info("Use 'kinfra --help' for help")
 			return nil
 		},
 	}
+
+	root.PersistentFlags().BoolVar(&logger.Verbose, "verbose", false, "show Git, Docker, and additional diagnostic output")
 
 	root.AddCommand(&InitCommand)
 	root.AddCommand(&AddCommand)

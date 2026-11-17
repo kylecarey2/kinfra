@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kylecarey2/kinfra/internal/logger"
 )
 
 func Bootstrap() error {
@@ -62,6 +64,8 @@ func checkDependency(ctx context.Context, name string, args []string, hint strin
 		}
 		return fmt.Errorf("check %s: %s: %w: %s", name, hint, err, strings.TrimSpace(string(output)))
 	}
+	logger.Debug(string(output))
+	logger.Success("Verified " + name)
 
 	return nil
 }
