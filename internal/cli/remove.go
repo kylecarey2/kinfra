@@ -1,0 +1,35 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/kylecarey2/kinfra/internal/logger"
+	"github.com/kylecarey2/kinfra/internal/manager"
+	"github.com/spf13/cobra"
+)
+
+var RemoveCommand = cobra.Command{
+	Use:   "remove <name>",
+	Short: "Remove an app from Kinfra",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		_, err := manager.NewManager()
+		if err != nil {
+			return err
+		}
+
+		name := args[0]
+
+		ans, err := logger.Prompt("Confirm removal of '" + name + "' (y/n): ")
+		if err != nil {
+			return err
+		}
+
+		if strings.ToLower(ans) != "y" {
+			return fmt.Errorf("could not confirm the removal of %q", name)
+		}
+
+		return nil
+	},
+}
