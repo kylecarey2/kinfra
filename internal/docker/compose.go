@@ -63,3 +63,47 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 
 	return nil
 }
+
+func Down(ctx context.Context, cfg config.AppConfig) error {
+	appPath, err := util.GetAppPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	envPath, err := util.GetEnvPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	dataPath, err := util.GetDataPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.CommandContext(
+		ctx,
+		"docker", "compose",
+		"-f", cfg.Compose,
+		"-p", cfg.Name,
+		"--env-file", envPath,
+		"down",
+	)
+	cmd.Dir = appPath
+	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
+		"KINFRA_ENV_FILE="+envPath,
+		"KINFRA_DATA_DIR="+dataPath,
+	)
+
+	var output []byte
+	if logger.Verbose {
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		err = cmd.Run()
+	} else {
+		output, err = cmd.CombinedOutput()
+	}
+	if err != nil {
+		return fmt.Errorf("compose shutdown failed: %w\n%s", err, strings.TrimSpace(string(output)))
+	}
+
+	return nil
+}

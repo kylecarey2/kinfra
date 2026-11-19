@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/kylecarey2/kinfra/internal/config"
+	"github.com/kylecarey2/kinfra/internal/docker"
 
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
@@ -169,15 +170,23 @@ func (m *Manager) AppStatus(name string, w io.Writer) error {
 func (m *Manager) Remove(name string) error {
 	// check to see if app exists
 	invalidApp := true
+	var appConfig config.AppConfig
 	for _, app := range m.config.Apps {
 		if app.Name == name {
 			invalidApp = false
+			appConfig = app
 			continue
 		}
 	}
 
 	if invalidApp {
 		return fmt.Errorf("app not found: %q", name)
+	}
+
+	// remove running containers
+	err := docker.Down(context.Background(), appConfig)
+	if err != nil {
+		return err
 	}
 
 	// grab state lock
