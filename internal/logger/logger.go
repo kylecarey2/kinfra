@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"bufio"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -9,9 +10,9 @@ import (
 
 var Verbose bool
 
-func Info(message string)    { print("[!]", "34", message) }
-func Success(message string) { print("[S]", "32", message) }
-func Warn(message string)    { print("[W]", "33", message) }
+func Info(message string)    { println("[!]", "34", message) }
+func Success(message string) { println("[S]", "32", message) }
+func Warn(message string)    { println("[W]", "33", message) }
 
 func Debug(message string) {
 	if Verbose && strings.TrimSpace(message) != "" {
@@ -23,7 +24,27 @@ func Error(message string, err error) {
 	if err != nil {
 		message += "\n    - " + strings.ReplaceAll(err.Error(), "\n", "\n  ")
 	}
-	print("[X]", "31", message)
+	println("[X]", "31", message)
+}
+
+func Prompt(message string) (string, error) {
+	print("[?]", "35", message)
+	scanner := bufio.NewScanner(os.Stdin)
+
+	var input string
+	if scanner.Scan() {
+		input = scanner.Text()
+	}
+
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+
+	return input, nil
+}
+
+func println(prefix, color, message string) {
+	print(prefix, color, message+"\n")
 }
 
 func print(prefix, color, message string) {
@@ -35,5 +56,5 @@ func print(prefix, color, message string) {
 	if term := os.Getenv("TERM"); term != "" && term != "dumb" && os.Getenv("NO_COLOR") == "" {
 		prefix = "\033[" + color + "m" + prefix + "\033[0m"
 	}
-	fmt.Fprintln(os.Stderr, prefix+" "+message)
+	fmt.Fprint(os.Stderr, prefix+" "+message)
 }

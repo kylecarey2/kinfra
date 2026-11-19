@@ -25,6 +25,8 @@ func NewRootCommand() *cobra.Command {
 	root.AddCommand(&DeployCommand)
 	root.AddCommand(&SyncCommand)
 	root.AddCommand(&StatusCommand)
+	root.AddCommand(&RemoveCommand)
+	root.AddCommand(&DownCommand)
 
 	return root
 }

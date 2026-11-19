@@ -7,11 +7,17 @@ import (
 	"time"
 
 	"github.com/kylecarey2/kinfra/internal/config"
+	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
 )
 
 func (m *Manager) printStatus(w io.Writer, apps []state.AppState) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+
+	if len(apps) < 1 {
+		logger.Warn("No applications are registered")
+		return nil
+	}
 
 	fmt.Fprintln(tw, "APP\tSTATUS\tCOMMIT\tDEPLOYED")
 
