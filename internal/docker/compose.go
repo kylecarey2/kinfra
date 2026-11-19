@@ -94,6 +94,7 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		"KINFRA_DATA_DIR="+dataPath,
 	)
 
+	logger.Info(cfg.Name + ": Stopping containers")
 	var output []byte
 	if logger.Verbose {
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -105,5 +106,6 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		return fmt.Errorf("compose shutdown failed: %w\n%s", err, strings.TrimSpace(string(output)))
 	}
 
+	logger.Success(cfg.Name + ": Stopped containers")
 	return nil
 }

@@ -18,6 +18,7 @@ const (
 	Deployed Status = "deployed"
 	Pending  Status = "pending"
 	Failed   Status = "failed"
+	Down     Status = "down"
 )
 
 type State struct {

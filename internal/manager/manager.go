@@ -183,6 +183,8 @@ func (m *Manager) Remove(name string) error {
 		return fmt.Errorf("app not found: %q", name)
 	}
 
+	logger.Info(name + ": Removing application")
+
 	// remove running containers
 	err := docker.Down(context.Background(), appConfig)
 	if err != nil {
@@ -219,9 +221,11 @@ func (m *Manager) Remove(name string) error {
 	if err := os.RemoveAll(appPath); err != nil {
 		return fmt.Errorf("remove application directory: %w", err)
 	}
+	logger.Success(name + ": Removed application directory")
 	if err := os.Remove(envPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove environment file: %w", err)
 	}
+	logger.Success(name + ": Removed environment file")
 
 	// remove app from config
 	if err := m.config.RemoveConfig(name); err != nil {
@@ -235,6 +239,49 @@ func (m *Manager) Remove(name string) error {
 	if err := m.config.WriteConfig(); err != nil {
 		return err
 	}
-	logger.Success(name + ": Removed application")
+	logger.Success(name + ": Removed application; persistent data preserved")
+	return nil
+}
+
+func (m *Manager) Down(name string) error {
+	unlock, err := state.TryLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+
+	appState, err := current.GetAppState(name)
+	if err != nil {
+		return err
+	}
+
+	if appState.Status != state.Deployed {
+		logger.Warn(name + ": App is not currently deployed")
+		return fmt.Errorf("%q is not currently deployed", name)
+	}
+
+	appConfig, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+
+	err = docker.Down(context.Background(), appConfig)
+	if err != nil {
+		return err
+	}
+
+	appState.Paused = true
+	appState.Status = state.Down
+
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	logger.Info(name + ": Automatic deployments paused")
+	logger.Success(name + ": Shutdown complete")
 	return nil
 }
