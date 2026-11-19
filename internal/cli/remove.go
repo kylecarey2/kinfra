@@ -14,7 +14,7 @@ var RemoveCommand = cobra.Command{
 	Short: "Remove an app from Kinfra",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		_, err := manager.NewManager()
+		appManager, err := manager.NewManager()
 		if err != nil {
 			return err
 		}
@@ -30,6 +30,6 @@ var RemoveCommand = cobra.Command{
 			return fmt.Errorf("could not confirm the removal of %q", name)
 		}
 
-		return nil
+		return appManager.Remove(name)
 	},
 }

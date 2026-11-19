@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/kylecarey2/kinfra/internal/config"
 
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
+	"github.com/kylecarey2/kinfra/internal/util"
 )
 
 type Manager struct {
@@ -162,4 +164,68 @@ func (m *Manager) AppStatus(name string, w io.Writer) error {
 		return err
 	}
 	return printAppStatus(w, cfg, *app)
+}
+
+func (m *Manager) Remove(name string) error {
+	// check to see if app exists
+	invalidApp := true
+	for _, app := range m.config.Apps {
+		if app.Name == name {
+			invalidApp = false
+			continue
+		}
+	}
+
+	if invalidApp {
+		return fmt.Errorf("app not found: %q", name)
+	}
+
+	// grab state lock
+	unlock, err := state.TryLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	// remove app from state
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	if err := current.RemoveApp(name); err != nil {
+		return err
+	}
+
+	// get paths
+	appPath, err := util.GetAppPath(name)
+	if err != nil {
+		return err
+	}
+	envPath, err := util.GetEnvPath(name)
+	if err != nil {
+		return err
+	}
+
+	// remove app directory and env path
+	if err := os.RemoveAll(appPath); err != nil {
+		return fmt.Errorf("remove application directory: %w", err)
+	}
+	if err := os.Remove(envPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove environment file: %w", err)
+	}
+
+	// remove app from config
+	if err := m.config.RemoveConfig(name); err != nil {
+		return err
+	}
+
+	// write the removals at the end
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	if err := m.config.WriteConfig(); err != nil {
+		return err
+	}
+	logger.Success(name + ": Removed application")
+	return nil
 }

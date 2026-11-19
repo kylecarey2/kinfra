@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kylecarey2/kinfra/internal/util"
@@ -83,6 +84,18 @@ func (s *State) UpsertAppState(appState AppState) error {
 	// append to state
 	s.Apps = append(s.Apps, appState)
 	return nil
+}
+
+func (s *State) RemoveApp(name string) error {
+	// find appState from name
+	for i := range len(s.Apps) {
+		if s.Apps[i].Name == name {
+			s.Apps = slices.Delete(s.Apps, i, i+1)
+			return nil
+		}
+	}
+
+	return fmt.Errorf("state of app name '%q' does not exist", name)
 }
 
 func (s *State) GetAppState(name string) (*AppState, error) {

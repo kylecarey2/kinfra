@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/kylecarey2/kinfra/internal/util"
 	"gopkg.in/yaml.v3"
@@ -136,4 +137,15 @@ func (c *Config) GetConfig(name string) (AppConfig, error) {
 	}
 
 	return AppConfig{}, fmt.Errorf("app of name %q does not exist", name)
+}
+
+func (c *Config) RemoveConfig(name string) error {
+	for i, app := range c.Apps {
+		if app.Name == name {
+			c.Apps = slices.Delete(c.Apps, i, i+1)
+			return nil
+		}
+	}
+
+	return fmt.Errorf("app of name %q does not exist", name)
 }
