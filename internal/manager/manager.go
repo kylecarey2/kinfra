@@ -183,20 +183,20 @@ func (m *Manager) Remove(name string) error {
 		return fmt.Errorf("app not found: %q", name)
 	}
 
-	logger.Info(name + ": Removing application")
-
-	// remove running containers
-	err := docker.Down(context.Background(), appConfig)
-	if err != nil {
-		return err
-	}
-
 	// grab state lock
 	unlock, err := state.TryLock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
+
+	logger.Info(name + ": Removing application")
+
+	// remove running containers
+	err = docker.Down(context.Background(), appConfig)
+	if err != nil {
+		return err
+	}
 
 	// remove app from state
 	current, err := state.ReadState()
