@@ -152,7 +152,7 @@ func (c *Config) WriteConfig() error {
 	}
 
 	// write data (and new line) to path
-	return os.WriteFile(path, append(data, '\n'), 0600)
+	return util.WriteAtomicFile(path, append(data, '\n'))
 }
 
 func (c *Config) GetConfig(name string) (AppConfig, error) {
