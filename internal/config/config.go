@@ -28,6 +28,19 @@ type AppConfig struct {
 	Owner    string `yaml:"-" json:"owner"`
 }
 
+func (a AppConfig) Validate() error {
+	if err := util.ValidateAppName(a.Name); err != nil {
+		return err
+	}
+	if err := util.ValidateBranch(a.Branch); err != nil {
+		return fmt.Errorf("app %q: %w", a.Name, err)
+	}
+	if err := util.ValidateRepositoryPath(a.Compose); err != nil {
+		return fmt.Errorf("app %q compose: %w", a.Name, err)
+	}
+	return nil
+}
+
 // returns path to ~/.kinfra/config.json
 func configPath() (string, error) {
 	basePath, err := util.GetBasePath()
@@ -63,6 +76,12 @@ func ReadConfig() (*Config, error) {
 		return nil, fmt.Errorf("invalid config.json: %w", err)
 	}
 
+	for _, app := range config.Apps {
+		if err := app.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid config.json: %w", err)
+		}
+	}
+
 	return config, nil
 }
 
@@ -78,6 +97,13 @@ func ReadAppConfig(path string) (AppConfig, error) {
 	// unmarshal the file
 	if err := yaml.Unmarshal(data, &app); err != nil {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
+	}
+
+	if err := app.Validate(); err != nil {
+		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
+	}
+	if err := util.ValidateRepositoryFile(filepath.Dir(path), app.Compose); err != nil {
+		return app, fmt.Errorf("invalid kinfra.yaml compose: %w", err)
 	}
 
 	return app, nil

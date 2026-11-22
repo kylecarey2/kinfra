@@ -35,12 +35,6 @@ func (m *Manager) addLocked(url string, envPath string) error {
 
 	logger.Success(cfg.Name + ": Read kinfra.yaml")
 
-	// validate the docker compose file exists in repository
-	_, err = os.Lstat(filepath.Join(tmpPath, cfg.Compose))
-	if err != nil {
-		return fmt.Errorf("compose file does not exist: %w", err)
-	}
-
 	logger.Success(cfg.Name + ": Found " + cfg.Compose)
 
 	// read the provided env file, or use empty contents for --no-env
