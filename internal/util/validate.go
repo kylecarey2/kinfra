@@ -4,6 +4,10 @@ import (
 	"errors"
 	"fmt"
 	neturl "net/url"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -58,4 +62,39 @@ func ParseGithubUrl(rawURL string) (*GithubInformation, error) {
 		Owner:      parts[0],
 		RepoName:   repo,
 	}, nil
+}
+
+var validName = regexp.MustCompile(
+	`^[a-z0-9][a-z0-9-]*$`,
+)
+
+func ValidateBranch(branch string) error {
+	// Reject reflog expressions before Git can expand them using the current repository.
+	if branch == "" || strings.HasPrefix(branch, "-") || strings.Contains(branch, "@{") {
+		return fmt.Errorf("invalid branch %q: expected a Git branch name", branch)
+	}
+	if err := exec.Command("git", "check-ref-format", "--branch", branch).Run(); err != nil {
+		return fmt.Errorf("invalid branch %q: Git branch validation failed: %w", branch, err)
+	}
+	return nil
+}
+
+func ValidateRepositoryPath(path string) error {
+	if strings.TrimSpace(path) == "" || !filepath.IsLocal(path) {
+		return fmt.Errorf("invalid repository path %q: expected a nonempty relative path", path)
+	}
+	if slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return fmt.Errorf("invalid repository path %q: traversal is not allowed", path)
+	}
+	return nil
+}
+
+func ValidateAppName(name string) error {
+	if !validName.MatchString(name) {
+		return fmt.Errorf(
+			"invalid application name %q: use lowercase letters, numbers, and hyphens",
+			name,
+		)
+	}
+	return nil
 }

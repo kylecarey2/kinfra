@@ -46,7 +46,7 @@ func GetBranchCommit(ctx context.Context, url string, branch string) (string, er
 	return fields[0], nil
 }
 
-func Clone(ctx context.Context, url string, branch string, dest string) error {
+func Clone(ctx context.Context, url string, dest string) error {
 	// parse URL
 	repo, err := util.ParseGithubUrl(url)
 	if err != nil {
@@ -56,7 +56,6 @@ func Clone(ctx context.Context, url string, branch string, dest string) error {
 	cmd := newRemoteCommand(ctx,
 		"clone",
 		"--depth", "1", // don't care about full history, just 1
-		"--branch", branch,
 		"--",
 		repo.CleanedUrl,
 		dest,

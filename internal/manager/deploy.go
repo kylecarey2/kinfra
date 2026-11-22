@@ -31,7 +31,14 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 
 	appState, err := current.GetAppState(cfg.Name)
 	if err != nil {
-		return err
+		// Registration may have saved config before the initial state write failed.
+		if err := current.UpsertAppState(state.AppState{Name: cfg.Name, InitialCommit: commit}); err != nil {
+			return err
+		}
+		appState, err = current.GetAppState(cfg.Name)
+		if err != nil {
+			return err
+		}
 	}
 
 	wasPaused := appState.Paused

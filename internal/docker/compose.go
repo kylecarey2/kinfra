@@ -29,6 +29,10 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		return err
 	}
 
+	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
+		return fmt.Errorf("app %q compose: %w", cfg.Name, err)
+	}
+
 	// ensure the deployment data directory exists
 	if err := os.MkdirAll(dataPath, 0750); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
@@ -37,7 +41,7 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 	cmd := exec.CommandContext(
 		ctx,
 		"docker", "compose",
-		"-f", cfg.Compose,
+		"-f", "./"+cfg.Compose, // always a local file, not stdin or a remote reference
 		"-p", cfg.Name, // keeps docker deployment same name
 		"--env-file", envPath,
 		"up", "-d", "--build", "--remove-orphans",
@@ -80,10 +84,14 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		return err
 	}
 
+	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
+		return fmt.Errorf("app %q compose: %w", cfg.Name, err)
+	}
+
 	cmd := exec.CommandContext(
 		ctx,
 		"docker", "compose",
-		"-f", cfg.Compose,
+		"-f", "./"+cfg.Compose,
 		"-p", cfg.Name,
 		"--env-file", envPath,
 		"down",
