@@ -36,7 +36,14 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 
 	logger.Success(cfg.Name + ": Read kinfra.yaml")
 
-	logger.Success(cfg.Name + ": Found " + cfg.Compose)
+	if err := git.CheckoutCommit(context.Background(), tmpPath, "refs/heads/"+cfg.Branch); err != nil {
+		return fmt.Errorf("checkout configured branch %q: %w", cfg.Branch, err)
+	}
+	if err := util.ValidateRepositoryFile(tmpPath, cfg.Compose); err != nil {
+		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
+	}
+
+	logger.Success(cfg.Name + ": Found " + cfg.Compose + " on branch " + cfg.Branch)
 
 	// read the provided env file, or use empty contents for --no-env
 	envData := []byte{}
@@ -67,7 +74,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 		return err
 	}
 
-	// add errors at function end depending on final state of the add function
+	// add errors at function end depending on final state of the add functionj
 	registered, envCreated := false, false
 	defer func() {
 		if !registered {
@@ -160,7 +167,7 @@ func (m *Manager) createTempClone(url string) (string, func(), error) {
 		return "", nil, err
 	}
 
-	if err := git.Clone(context.Background(), url, "main", dest); err != nil {
+	if err := git.Clone(context.Background(), url, dest); err != nil {
 		_ = os.RemoveAll(dest)
 		return "", nil, err
 	}

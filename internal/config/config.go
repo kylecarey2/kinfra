@@ -102,9 +102,6 @@ func ReadAppConfig(path string) (AppConfig, error) {
 	if err := app.Validate(); err != nil {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
 	}
-	if err := util.ValidateRepositoryFile(filepath.Dir(path), app.Compose); err != nil {
-		return app, fmt.Errorf("invalid kinfra.yaml compose: %w", err)
-	}
 
 	return app, nil
 }
