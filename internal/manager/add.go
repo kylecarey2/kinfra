@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
-func (m *Manager) addLocked(url string, envPath string) error {
+func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	timeStart := time.Now()
 	logger.Info("Adding application")
 
@@ -46,21 +47,49 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		}
 	}
 
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	commit, err := git.GetCurrentCommit(tmpPath)
+	if err != nil {
+		return fmt.Errorf("read initial commit: %w", err)
+	}
+
+	appEnvPath, err := util.GetEnvPath(cfg.Name)
+	if err != nil {
+		return err
+	}
+
 	// move to actual dir
 	appPath, err := m.moveToAppDir(tmpPath, cfg.Name)
 	if err != nil {
 		return err
 	}
 
-	// create app.env file in correct spot (from arg)
-	appEnvPath, err := util.GetEnvPath(cfg.Name)
-	if err != nil {
-		return err
-	}
+	// add errors at function end depending on final state of the add function
+	registered, envCreated := false, false
+	defer func() {
+		if !registered {
+			retErr = errors.Join(retErr, os.RemoveAll(appPath))
+			if envCreated {
+				retErr = errors.Join(retErr, os.Remove(appEnvPath))
+			}
+		}
+	}()
+
+	// never overwrite an environment file left by a previous operation
 	if err := os.MkdirAll(filepath.Dir(appEnvPath), 0700); err != nil {
 		return fmt.Errorf("create environment directory: %w", err)
 	}
-	if err := os.WriteFile(appEnvPath, envData, 0600); err != nil {
+	envFile, err := os.OpenFile(appEnvPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("create environment file: %w", err)
+	}
+	envCreated = true
+	_, writeErr := envFile.Write(envData)
+	closeErr := envFile.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
 		return fmt.Errorf("write environment file: %w", err)
 	}
 
@@ -76,43 +105,39 @@ func (m *Manager) addLocked(url string, envPath string) error {
 		return err
 	}
 
-	// deploy app
-	logger.Info(cfg.Name + ": Deploying containers")
-	err = docker.Deploy(context.Background(), cfg)
+	if err := current.UpsertAppState(state.AppState{
+		Name:          cfg.Name,
+		Status:        state.Pending,
+		StartedAt:     timeStart,
+		TargetCommit:  commit,
+		InitialCommit: commit,
+	}); err != nil {
+		return err
+	}
+	appState, err := current.GetAppState(cfg.Name)
 	if err != nil {
 		return err
 	}
 
+	// keep the prepared files once config is saved, even if the state write fails
+	if err := m.config.WriteConfig(); err != nil {
+		return fmt.Errorf("save application configuration: %w", err)
+	}
+	registered = true
+	if err := current.WriteState(); err != nil {
+		return fmt.Errorf("app %q registered, but initial state could not be saved: %w", cfg.Name, err)
+	}
+
+	logger.Info(cfg.Name + ": Deploying containers")
+	if err := docker.Deploy(context.Background(), cfg); err != nil {
+		err = fmt.Errorf("app %q deployment failed; retry with kinfra deploy %s: %w", cfg.Name, cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
 	logger.Success(cfg.Name + ": Deployed containers")
-
-	// write config
-	err = m.config.WriteConfig()
-	if err != nil {
-		return fmt.Errorf("containers deployed, but application configuration could not be saved: %w", err)
-	}
-
-	// create new state
-	current, err := state.ReadState()
-	if err != nil {
-		return fmt.Errorf("containers deployed, but deployment state could not be read: %w", err)
-	}
-
-	commit, err := git.GetCurrentCommit(appPath)
-	if err != nil {
-		return fmt.Errorf("containers deployed, but the deployed commit could not be read: %w", err)
-	}
-	appState := state.AppState{
-		Name:           cfg.Name,
-		Status:         state.Deployed,
-		StartedAt:      timeStart,
-		DeployedAt:     time.Now(),
-		DeployedCommit: commit,
-		TargetCommit:   commit,
-		InitialCommit:  commit,
-		Paused:         false,
-	}
-
-	current.UpsertAppState(appState)
+	appState.Status = state.Deployed
+	appState.DeployedCommit = commit
+	appState.DeployedAt = time.Now()
 	if err := current.WriteState(); err != nil {
 		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
 	}
@@ -178,6 +203,12 @@ func (m *Manager) createAppConfig(path string, url string) (config.AppConfig, er
 func (m *Manager) moveToAppDir(path string, name string) (string, error) {
 	appPath, err := util.GetAppPath(name)
 	if err != nil {
+		return "", err
+	}
+
+	if _, err := os.Lstat(appPath); err == nil {
+		return "", fmt.Errorf("application directory %q already exists", appPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
 

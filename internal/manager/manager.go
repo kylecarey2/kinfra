@@ -113,13 +113,8 @@ func (m *Manager) Sync() error {
 	for _, app := range cfg.Apps {
 		appState, err := currentState.GetAppState(app.Name)
 		if err != nil {
-			globalErr = errors.Join(
-				globalErr,
-				fmt.Errorf("sync app %q: %w", app.Name, err),
-			)
-			failed++
-			continue
-
+			// deployLocked will recreate a missing initial state.
+			appState = &state.AppState{}
 		}
 
 		if appState.Paused {
