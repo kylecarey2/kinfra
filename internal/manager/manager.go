@@ -20,6 +20,16 @@ type Manager struct {
 	config *config.Config
 }
 
+func (m *Manager) refreshConfig() error {
+	cfg, err := config.ReadConfig()
+	if err != nil {
+		return err
+	}
+
+	m.config = cfg
+	return nil
+}
+
 func NewManager() (*Manager, error) {
 	cfg, err := config.ReadConfig()
 	if err != nil {
@@ -38,6 +48,10 @@ func (m *Manager) Add(url string, envPath string) error {
 	}
 	defer unlock()
 
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
+
 	return m.addLocked(url, envPath)
 }
 
@@ -48,6 +62,10 @@ func (m *Manager) Deploy(name string, targetCommit string) error {
 		return err
 	}
 	defer unlock()
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
 
 	// get the application config
 	cfg, err := m.config.GetConfig(name)
@@ -168,6 +186,16 @@ func (m *Manager) AppStatus(name string, w io.Writer) error {
 }
 
 func (m *Manager) Remove(name string) error {
+	unlock, err := state.TryLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
+
 	// check to see if app exists
 	invalidApp := true
 	var appConfig config.AppConfig
@@ -182,13 +210,6 @@ func (m *Manager) Remove(name string) error {
 	if invalidApp {
 		return fmt.Errorf("app not found: %q", name)
 	}
-
-	// grab state lock
-	unlock, err := state.TryLock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
 	logger.Info(name + ": Removing application")
 
@@ -249,6 +270,10 @@ func (m *Manager) Down(name string) error {
 		return err
 	}
 	defer unlock()
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
 
 	current, err := state.ReadState()
 	if err != nil {
