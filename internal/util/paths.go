@@ -94,3 +94,45 @@ func GetDataPath(name string) (string, error) {
 
 	return filepath.Join(base, name), nil
 }
+
+func getOverridesPath() (string, error) {
+	base, err := GetBasePath()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(base, "overrides"), nil
+}
+
+func GetOverridePath(name string) (string, error) {
+	if err := ValidateAppName(name); err != nil {
+		return "", err
+	}
+	base, err := getOverridesPath()
+	if err != nil {
+		return "", nil
+	}
+
+	return filepath.Join(base, name), nil
+}
+
+func getCaddyPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", nil
+	}
+
+	return filepath.Join(home, "caddy"), nil
+}
+
+func GetCaddyAppPath(name string) (string, error) {
+	if err := ValidateAppName(name); err != nil {
+		return "", nil
+	}
+	base, err := getCaddyPath()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(base, name), nil
+}

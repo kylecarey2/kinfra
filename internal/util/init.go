@@ -29,7 +29,17 @@ func Bootstrap() error {
 		return err
 	}
 
-	pathsToCreate := []string{basePath, filepath.Join(basePath, "env"), dataPath, appsPath}
+	caddyPath, err := getCaddyPath()
+	if err != nil {
+		return err
+	}
+
+	overridePath, err := getOverridesPath()
+	if err != nil {
+		return err
+	}
+
+	pathsToCreate := []string{basePath, filepath.Join(basePath, "env"), dataPath, appsPath, caddyPath, overridePath}
 	for _, path := range pathsToCreate {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return fmt.Errorf("create directory %q: %w", path, err)
