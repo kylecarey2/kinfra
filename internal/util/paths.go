@@ -110,16 +110,16 @@ func GetOverridePath(name string) (string, error) {
 	}
 	base, err := getOverridesPath()
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 
 	return filepath.Join(base, name), nil
 }
 
-func getCaddyPath() (string, error) {
+func GetCaddyPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 
 	return filepath.Join(home, "caddy"), nil
@@ -127,12 +127,12 @@ func getCaddyPath() (string, error) {
 
 func GetCaddyAppPath(name string) (string, error) {
 	if err := ValidateAppName(name); err != nil {
-		return "", nil
+		return "", err
 	}
-	base, err := getCaddyPath()
+	base, err := GetCaddyPath()
 	if err != nil {
 		return "", err
 	}
 
-	return filepath.Join(base, name), nil
+	return filepath.Join(base, "apps", name+".caddyfile"), nil
 }

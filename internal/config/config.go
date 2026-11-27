@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	NETWORK_NAME = "kinfra"
+	NETWORK_NAME = "kinfra-network"
 )
 
 type Config struct {

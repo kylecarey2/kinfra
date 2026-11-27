@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/networking"
 	"github.com/kylecarey2/kinfra/internal/util"
@@ -18,13 +19,20 @@ var InitCommand = cobra.Command{
 			logger.Info("KINFRA_GITHUB_PAT is not set; private repositories require authentication")
 		}
 
+		logger.Info("Checking dependencies")
 		if err := util.CheckDependencies(cmd.Context()); err != nil {
 			return err
 		}
+		logger.Info("Ensuring directory scaffolds exist")
 		if err := util.Bootstrap(); err != nil {
 			return err
 		}
+		logger.Info("Ensuring shared Docker network exists")
 		if err := networking.CreateNetwork(cmd.Context()); err != nil {
+			return err
+		}
+		logger.Info("Preparing Caddy configuration and starting Caddy")
+		if err := caddy.Bootstrap(cmd.Context()); err != nil {
 			return err
 		}
 

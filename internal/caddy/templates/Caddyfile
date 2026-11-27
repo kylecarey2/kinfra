@@ -1,0 +1,12 @@
+# Developer owned
+# DO NOT REMOVE kinfra_defaults or import proxies.caddyfile
+
+{
+    admin localhost:2019
+}
+
+(kinfra_defaults) {
+    # Add shared site directives here.
+}
+
+import proxies.caddyfile
