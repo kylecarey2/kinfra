@@ -12,6 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	NETWORK_NAME = "kinfra"
+)
+
 type Config struct {
 	Apps []AppConfig
 }

@@ -53,6 +53,7 @@ func CheckDependencies(ctx context.Context) error {
 	return errors.Join(
 		checkDependency(ctx, "git", []string{"--version"}, "Git must be installed and executable"),
 		checkDependency(ctx, "docker", []string{"info"}, "Docker must be running and accessible to the current user"),
+		checkDependency(ctx, "caddy", []string{"version"}, "Caddy must be running and accessible to the current user"),
 	)
 }
 
