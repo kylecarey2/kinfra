@@ -30,9 +30,22 @@ type AppConfig struct {
 	URL      string `yaml:"-" json:"url"`
 	RepoName string `yaml:"-" json:"repo"`
 	Owner    string `yaml:"-" json:"owner"`
+
+	Network *NetworkConfig `yaml:"network,omitempty"`
 }
 
-func (a AppConfig) Validate() error {
+type NetworkConfig struct {
+	Proxies []ProxyConfig `yaml:"proxies"`
+}
+
+type ProxyConfig struct {
+	Domain  string `yaml:"domain" json:"domain"`
+	Service string `yaml:"service" json:"service"`
+	Port    int    `yaml:"port" json:"port"`
+	Path    string `yaml:"path,omitempty" json:"path,omitempty"`
+}
+
+func (a AppConfig) validate() error {
 	if err := util.ValidateAppName(a.Name); err != nil {
 		return err
 	}
@@ -81,7 +94,7 @@ func ReadConfig() (*Config, error) {
 	}
 
 	for _, app := range config.Apps {
-		if err := app.Validate(); err != nil {
+		if err := app.validate(); err != nil {
 			return nil, fmt.Errorf("invalid config.json: %w", err)
 		}
 	}
@@ -103,7 +116,7 @@ func ReadAppConfig(path string) (AppConfig, error) {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
 	}
 
-	if err := app.Validate(); err != nil {
+	if err := app.validate(); err != nil {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
 	}
 
