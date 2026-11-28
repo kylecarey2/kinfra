@@ -14,6 +14,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
+	"gopkg.in/yaml.v3"
 )
 
 func (m *Manager) addLocked(url string, envPath string) (retErr error) {
@@ -41,6 +42,25 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 	if err := util.ValidateRepositoryFile(tmpPath, cfg.Compose); err != nil {
 		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
+	}
+
+	// assumes app configuration is the same on the default and configured branches
+	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
+		data, err := os.ReadFile(filepath.Join(tmpPath, cfg.Compose))
+		if err != nil {
+			return err
+		}
+		var compose struct {
+			Services map[string]any `yaml:"services"`
+		}
+		if err := yaml.Unmarshal(data, &compose); err != nil {
+			return fmt.Errorf("invalid compose file %q: %w", cfg.Compose, err)
+		}
+		for _, proxy := range cfg.Network.Proxies {
+			if _, exists := compose.Services[proxy.Service]; !exists {
+				return fmt.Errorf("service %q is not defined in %q", proxy.Service, cfg.Compose)
+			}
+		}
 	}
 
 	logger.Success(cfg.Name + ": Found " + cfg.Compose + " on branch " + cfg.Branch)

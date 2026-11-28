@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/kylecarey2/kinfra/internal/util"
 	"gopkg.in/yaml.v3"
@@ -30,9 +31,22 @@ type AppConfig struct {
 	URL      string `yaml:"-" json:"url"`
 	RepoName string `yaml:"-" json:"repo"`
 	Owner    string `yaml:"-" json:"owner"`
+
+	Network *NetworkConfig `yaml:"network,omitempty"`
 }
 
-func (a AppConfig) Validate() error {
+type NetworkConfig struct {
+	Proxies []ProxyConfig `yaml:"proxies"`
+}
+
+type ProxyConfig struct {
+	Domain  string `yaml:"domain" json:"domain"`
+	Service string `yaml:"service" json:"service"`
+	Port    int    `yaml:"port" json:"port"`
+	Path    string `yaml:"path,omitempty" json:"path,omitempty"`
+}
+
+func (a AppConfig) validate() error {
 	if err := util.ValidateAppName(a.Name); err != nil {
 		return err
 	}
@@ -42,6 +56,21 @@ func (a AppConfig) Validate() error {
 	if err := util.ValidateRepositoryPath(a.Compose); err != nil {
 		return fmt.Errorf("app %q compose: %w", a.Name, err)
 	}
+
+	if a.Network != nil {
+		for _, proxy := range a.Network.Proxies {
+			if err := util.ValidateDomain(proxy.Domain); err != nil {
+				return fmt.Errorf("app %q network: %w", a.Name, err)
+			}
+			if err := util.ValidatePath(proxy.Path); err != nil {
+				return fmt.Errorf("app %q network: %w", a.Name, err)
+			}
+			if proxy.Port < 1 || proxy.Port > 65535 {
+				return fmt.Errorf("app %q network: port %d must be between 1 and 65535", a.Name, proxy.Port)
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -81,7 +110,7 @@ func ReadConfig() (*Config, error) {
 	}
 
 	for _, app := range config.Apps {
-		if err := app.Validate(); err != nil {
+		if err := app.validate(); err != nil {
 			return nil, fmt.Errorf("invalid config.json: %w", err)
 		}
 	}
@@ -103,7 +132,7 @@ func ReadAppConfig(path string) (AppConfig, error) {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
 	}
 
-	if err := app.Validate(); err != nil {
+	if err := app.validate(); err != nil {
 		return app, fmt.Errorf("invalid kinfra.yaml: %w", err)
 	}
 
@@ -123,6 +152,50 @@ func (c *Config) AddConfig(app AppConfig) error {
 		}
 		if existing.Name == app.Name {
 			return fmt.Errorf("application %q already registered/exists", app.Name)
+		}
+	}
+
+	// networking verification
+	if app.Network != nil {
+		newAppDomains := make(map[string][]ProxyConfig, len(app.Network.Proxies))
+
+		// check for new app conflicts
+		for _, proxy := range app.Network.Proxies {
+			proxy.Domain = strings.ToLower(proxy.Domain)
+			if proxy.Path == "/" {
+				proxy.Path = ""
+			}
+			// domain exists in current new
+			if domainProxies, exists := newAppDomains[proxy.Domain]; exists {
+				// if there isn't a difference in paths then it's invalid
+				for _, domainProxy := range domainProxies {
+					if domainProxy.Path == proxy.Path {
+						return fmt.Errorf("domains can not have same shape (domain: %q, path: %q)", proxy.Domain, proxy.Path)
+					}
+				}
+			}
+
+			newAppDomains[proxy.Domain] = append(newAppDomains[proxy.Domain], proxy)
+		}
+
+		// check across all registered apps for network conflicts
+		for _, existing := range c.Apps {
+			if existing.Network != nil {
+				// check current proxies for network overlap
+				for _, existingProxy := range existing.Network.Proxies {
+					existingProxy.Domain = strings.ToLower(existingProxy.Domain)
+					if existingProxy.Path == "/" {
+						existingProxy.Path = ""
+					}
+					if newProxies, exists := newAppDomains[existingProxy.Domain]; exists {
+						for _, newProxy := range newProxies {
+							if newProxy.Path == existingProxy.Path {
+								return fmt.Errorf("conflicting network registration between %q and %q", app.Name, existing.Name)
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 
