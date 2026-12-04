@@ -58,7 +58,12 @@ func (a AppConfig) validate() error {
 	}
 
 	if a.Network != nil {
-		for _, proxy := range a.Network.Proxies {
+		for i := range a.Network.Proxies {
+			// normalize path
+			proxy := &a.Network.Proxies[i]
+			proxy.Path = strings.TrimRight(proxy.Path, "/")
+
+			// validations
 			if err := util.ValidateDomain(proxy.Domain); err != nil {
 				return fmt.Errorf("app %q network: %w", a.Name, err)
 			}
