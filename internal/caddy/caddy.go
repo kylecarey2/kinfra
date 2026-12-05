@@ -40,8 +40,8 @@ func generateProxyContent(app config.AppConfig) ([]byte, error) {
 	if app.Network != nil {
 		for _, proxy := range app.Network.Proxies {
 			domain := strings.ToLower(proxy.Domain)
+			proxy.Service = util.NetworkAlias(app.Name, proxy.Service)
 			routes[domain] = append(routes[domain], proxy)
-
 		}
 	}
 

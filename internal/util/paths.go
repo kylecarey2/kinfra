@@ -113,7 +113,7 @@ func GetOverridePath(name string) (string, error) {
 		return "", err
 	}
 
-	return filepath.Join(base, name), nil
+	return filepath.Join(base, name+".compose.yaml"), nil
 }
 
 func GetCaddyPath() (string, error) {
