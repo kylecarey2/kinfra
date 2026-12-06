@@ -38,10 +38,19 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		return fmt.Errorf("create data directory: %w", err)
 	}
 
+	// get override if ones applicable to this app
+	override := ""
+	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
+		if overridePath, err := util.GetOverridePath(cfg.Name); err != nil {
+			override = "-f " + overridePath
+		}
+	}
+
 	cmd := exec.CommandContext(
 		ctx,
 		"docker", "compose",
 		"-f", "./"+cfg.Compose, // always a local file, not stdin or a remote reference
+		override,
 		"-p", cfg.Name, // keeps docker deployment same name
 		"--env-file", envPath,
 		"up", "-d", "--build", "--remove-orphans",

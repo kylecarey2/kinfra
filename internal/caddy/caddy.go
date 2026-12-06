@@ -2,11 +2,13 @@ package caddy
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/kylecarey2/kinfra/internal/config"
+	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
@@ -30,6 +32,10 @@ func CreateProxy(app config.AppConfig) (string, error) {
 	}
 
 	return path, nil
+}
+
+func Refresh() error {
+	return docker.ReloadCaddyCommand(context.Background())
 }
 
 func generateProxyContent(app config.AppConfig) ([]byte, error) {
