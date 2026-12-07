@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
@@ -42,12 +41,7 @@ func Bootstrap(ctx context.Context) error {
 		return fmt.Errorf("create caddy compose file: %w", err)
 	}
 
-	// ensure Caddy is running
-	if err := docker.StartCaddyContainer(ctx, composeFile); err != nil {
-		return fmt.Errorf("start caddy: %w", err)
-	}
+	logger.Debug("Prepared Caddy configuration in " + base)
 
-	logger.Success("Caddy is up and running")
-
-	return nil
+	return Up(ctx)
 }

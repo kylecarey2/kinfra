@@ -10,6 +10,7 @@ import (
 )
 
 func CreateNetwork(ctx context.Context) error {
+	logger.Debug("Checking Docker network: " + config.NETWORK_NAME)
 	exists, err := docker.NetworkExists(ctx, config.NETWORK_NAME)
 	if err != nil {
 		return err
@@ -23,6 +24,7 @@ func CreateNetwork(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return err
 		}
+		logger.Debug("Docker network creation failed; checking whether another process created " + config.NETWORK_NAME)
 		// another process may have created the network after our initial check
 		exists, checkErr := docker.NetworkExists(ctx, config.NETWORK_NAME)
 		if checkErr != nil {

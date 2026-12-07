@@ -38,6 +38,7 @@ func CreateNetwork(ctx context.Context, name string) error {
 	cmd := exec.CommandContext(ctx, "docker", "network", "create", "--", name)
 	cmd.Env = util.WithoutGitCredentials(os.Environ())
 
+	logger.Info("Creating Docker network: " + name)
 	var err error
 	var output []byte
 	if logger.Verbose {
