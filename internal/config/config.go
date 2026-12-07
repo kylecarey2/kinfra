@@ -58,7 +58,12 @@ func (a AppConfig) validate() error {
 	}
 
 	if a.Network != nil {
-		for _, proxy := range a.Network.Proxies {
+		for i := range a.Network.Proxies {
+			// normalize path
+			proxy := &a.Network.Proxies[i]
+			proxy.Path = strings.TrimRight(proxy.Path, "/")
+
+			// validations
 			if err := util.ValidateDomain(proxy.Domain); err != nil {
 				return fmt.Errorf("app %q network: %w", a.Name, err)
 			}
@@ -140,6 +145,18 @@ func ReadAppConfig(path string) (AppConfig, error) {
 }
 
 func (c *Config) AddConfig(app AppConfig) error {
+	if err := app.validate(); err != nil {
+		return err
+	}
+	if err := c.checkConflicts(app, ""); err != nil {
+		return err
+	}
+
+	c.Apps = append(c.Apps, app)
+	return nil
+}
+
+func (c *Config) checkConflicts(app AppConfig, skipName string) error {
 	// must contain an application url (should be final check once gotten to this point)
 	if app.URL == "" {
 		return errors.New("application URL cannot be empty")
@@ -147,6 +164,9 @@ func (c *Config) AddConfig(app AppConfig) error {
 
 	// verify this application isn't already registered
 	for _, existing := range c.Apps {
+		if existing.Name == skipName {
+			continue
+		}
 		if existing.URL == app.URL {
 			return fmt.Errorf("application %q is already registered", app.URL)
 		}
@@ -180,6 +200,9 @@ func (c *Config) AddConfig(app AppConfig) error {
 
 		// check across all registered apps for network conflicts
 		for _, existing := range c.Apps {
+			if existing.Name == skipName {
+				continue
+			}
 			if existing.Network != nil {
 				// check current proxies for network overlap
 				for _, existingProxy := range existing.Network.Proxies {
@@ -199,8 +222,25 @@ func (c *Config) AddConfig(app AppConfig) error {
 		}
 	}
 
-	c.Apps = append(c.Apps, app)
 	return nil
+}
+
+func (c *Config) UpdateConfig(newCfg AppConfig) error {
+	if err := newCfg.validate(); err != nil {
+		return err
+	}
+
+	for i := range c.Apps {
+		if c.Apps[i].Name == newCfg.Name {
+			if err := c.checkConflicts(newCfg, newCfg.Name); err != nil {
+				return err
+			}
+			c.Apps[i] = newCfg
+			return nil
+		}
+	}
+
+	return fmt.Errorf("no app of name %q was found", newCfg.Name)
 }
 
 func (c *Config) WriteConfig() error {

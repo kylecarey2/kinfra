@@ -10,3 +10,6 @@ var defaultProxiesCaddyfile string
 
 //go:embed templates/compose.yaml
 var defaultComposeFile string
+
+//go:embed templates/app.caddyfile.tmpl
+var appCaddyfile string

@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -38,14 +39,21 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		return fmt.Errorf("create data directory: %w", err)
 	}
 
-	cmd := exec.CommandContext(
-		ctx,
-		"docker", "compose",
-		"-f", "./"+cfg.Compose, // always a local file, not stdin or a remote reference
-		"-p", cfg.Name, // keeps docker deployment same name
+	args := []string{"compose", "-f", "./" + cfg.Compose}
+	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
+		overridePath, err := util.GetOverridePath(cfg.Name)
+		if err != nil {
+			return err
+		}
+		args = append(args, "-f", overridePath)
+	}
+	args = append(args,
+		"-p", cfg.Name,
 		"--env-file", envPath,
 		"up", "-d", "--build", "--remove-orphans",
 	)
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
 
 	cmd.Dir = appPath // run this command in the directory of the app
 
@@ -88,14 +96,25 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		return fmt.Errorf("app %q compose: %w", cfg.Name, err)
 	}
 
-	cmd := exec.CommandContext(
-		ctx,
-		"docker", "compose",
-		"-f", "./"+cfg.Compose,
+	args := []string{"compose", "-f", "./" + cfg.Compose}
+	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
+		overridePath, err := util.GetOverridePath(cfg.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(overridePath); err == nil {
+			args = append(args, "-f", overridePath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	args = append(args,
 		"-p", cfg.Name,
 		"--env-file", envPath,
 		"down",
 	)
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = appPath
 	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
 		"KINFRA_ENV_FILE="+envPath,

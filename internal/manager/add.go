@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
+	"github.com/kylecarey2/kinfra/internal/networking"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 	"gopkg.in/yaml.v3"
@@ -40,27 +42,9 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	if err := git.CheckoutCommit(context.Background(), tmpPath, "refs/heads/"+cfg.Branch); err != nil {
 		return fmt.Errorf("checkout configured branch %q: %w", cfg.Branch, err)
 	}
-	if err := util.ValidateRepositoryFile(tmpPath, cfg.Compose); err != nil {
-		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
-	}
-
 	// assumes app configuration is the same on the default and configured branches
-	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
-		data, err := os.ReadFile(filepath.Join(tmpPath, cfg.Compose))
-		if err != nil {
-			return err
-		}
-		var compose struct {
-			Services map[string]any `yaml:"services"`
-		}
-		if err := yaml.Unmarshal(data, &compose); err != nil {
-			return fmt.Errorf("invalid compose file %q: %w", cfg.Compose, err)
-		}
-		for _, proxy := range cfg.Network.Proxies {
-			if _, exists := compose.Services[proxy.Service]; !exists {
-				return fmt.Errorf("service %q is not defined in %q", proxy.Service, cfg.Compose)
-			}
-		}
+	if err := validateComposeServices(tmpPath, cfg); err != nil {
+		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
 	}
 
 	logger.Success(cfg.Name + ": Found " + cfg.Compose + " on branch " + cfg.Branch)
@@ -98,7 +82,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	registered, envCreated := false, false
 	defer func() {
 		if !registered {
-			retErr = errors.Join(retErr, os.RemoveAll(appPath))
+			retErr = errors.Join(retErr, os.RemoveAll(appPath), networking.RemoveFromNetwork(cfg.Name))
 			if envCreated {
 				retErr = errors.Join(retErr, os.Remove(appEnvPath))
 			}
@@ -132,6 +116,11 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 		return err
 	}
 
+	// create networking files
+	if err = networking.AddToNetwork(cfg); err != nil {
+		return fmt.Errorf("generating network files: %w", err)
+	}
+
 	if err := current.UpsertAppState(state.AppState{
 		Name:          cfg.Name,
 		Status:        state.Pending,
@@ -162,12 +151,18 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
+	if err := caddy.ReloadIfRunning(); err != nil {
+		err = fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
 	appState.Status = state.Deployed
 	appState.DeployedCommit = commit
 	appState.DeployedAt = time.Now()
 	if err := current.WriteState(); err != nil {
 		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
 	}
+
 	logger.Success(cfg.Name + ": Added and deployed application")
 	return nil
 }
@@ -197,6 +192,32 @@ func (m *Manager) createTempClone(url string) (string, func(), error) {
 	}
 
 	return dest, cleanup, nil
+}
+
+func validateComposeServices(appPath string, cfg config.AppConfig) error {
+	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
+		return err
+	}
+	if cfg.Network == nil || len(cfg.Network.Proxies) == 0 {
+		return nil
+	}
+
+	data, err := os.ReadFile(filepath.Join(appPath, cfg.Compose))
+	if err != nil {
+		return err
+	}
+	var compose struct {
+		Services map[string]any `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &compose); err != nil {
+		return fmt.Errorf("invalid compose file %q: %w", cfg.Compose, err)
+	}
+	for _, proxy := range cfg.Network.Proxies {
+		if _, exists := compose.Services[proxy.Service]; !exists {
+			return fmt.Errorf("service %q is not defined in %q", proxy.Service, cfg.Compose)
+		}
+	}
+	return nil
 }
 
 func (m *Manager) createAppConfig(path string, url string) (config.AppConfig, error) {

@@ -108,6 +108,10 @@ func ValidateAppName(name string) error {
 }
 
 func ValidateDomain(domain string) error {
+	if domain == "localhost" {
+		return nil
+	}
+
 	if !validDomain.MatchString(domain) {
 		return fmt.Errorf("invalid domain name %q", domain)
 	}
