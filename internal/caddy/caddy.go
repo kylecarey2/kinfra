@@ -37,10 +37,16 @@ func CreateProxy(app config.AppConfig) (string, error) {
 }
 
 func Reload() error {
-	return docker.ReloadCaddyCommand(context.Background())
+	logger.Info("Reloading Caddy proxy configuration")
+	if err := docker.ReloadCaddyCommand(context.Background()); err != nil {
+		return err
+	}
+	logger.Success("Reloaded Caddy proxy configuration")
+	return nil
 }
 
 func ReloadIfRunning() error {
+	logger.Debug("Checking whether Caddy is running before reloading proxy configuration")
 	running, err := docker.IsCaddyRunning(context.Background())
 	if err != nil {
 		return err
@@ -53,18 +59,22 @@ func ReloadIfRunning() error {
 }
 
 func Up(ctx context.Context) error {
+	logger.Info("Starting Caddy")
 	if err := docker.StartCaddyContainer(ctx, composeFile); err != nil {
 		return fmt.Errorf("start caddy: %w", err)
 	}
 
+	logger.Success("Caddy is up and running")
 	return nil
 }
 
 func Down(ctx context.Context) error {
+	logger.Info("Stopping Caddy")
 	if err := docker.DownCaddyContainer(ctx, composeFile); err != nil {
 		return fmt.Errorf("down caddy: %w", err)
 	}
 
+	logger.Success("Stopped Caddy")
 	return nil
 }
 
