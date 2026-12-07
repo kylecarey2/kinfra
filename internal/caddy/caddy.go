@@ -3,7 +3,9 @@ package caddy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"text/template"
@@ -34,6 +36,56 @@ func CreateProxy(app config.AppConfig) (string, error) {
 	}
 
 	return path, nil
+}
+
+func UpdateProxy(app config.AppConfig) error {
+	path, err := util.GetCaddyAppPath(app.Name)
+	if err != nil {
+		return err
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	existed := err == nil
+
+	logger.Info(app.Name + ": Updating Caddy proxy configuration")
+	if app.Network == nil || len(app.Network.Proxies) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		logger.Debug(app.Name + ": No proxy routes configured")
+	} else {
+		if _, err := CreateProxy(app); err != nil {
+			return err
+		}
+		logger.Debug(app.Name + ": Wrote Caddy proxy configuration to " + path)
+		for _, proxy := range app.Network.Proxies {
+			logger.Debug(fmt.Sprintf("%s: Prepared proxy route %s%s -> %s:%d",
+				app.Name, proxy.Domain, proxy.Path, util.NetworkAlias(app.Name, proxy.Service), proxy.Port))
+		}
+	}
+
+	if err := ReloadIfRunning(); err != nil {
+		// restore the file so a later reload cannot apply a rejected configuration
+		var restoreErr error
+		if existed {
+			restoreErr = util.WriteAtomicFile(path, previous)
+		} else {
+			restoreErr = os.Remove(path)
+			if errors.Is(restoreErr, os.ErrNotExist) {
+				restoreErr = nil
+			}
+		}
+		if restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("restore previous proxy configuration for %q: %w", app.Name, restoreErr))
+		}
+		logger.Warn(app.Name + ": Restored previous proxy configuration; containers were not rolled back")
+		return err
+	}
+
+	logger.Success(app.Name + ": Updated Caddy proxy configuration")
+	return nil
 }
 
 func Reload() error {

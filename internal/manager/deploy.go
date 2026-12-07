@@ -12,7 +12,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
-	"github.com/kylecarey2/kinfra/internal/networking"
+
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
@@ -102,12 +102,6 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
-	// create networking files
-	if err := networking.AddToNetwork(cfg); err != nil {
-		err = fmt.Errorf("failed to add %q to network: %w", cfg.Name, err)
-		return errors.Join(err, writeFailedDeployment(current, appState))
-	}
-
 	// deploy with docker
 	if err := docker.Deploy(context.Background(), cfg); err != nil {
 		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
@@ -116,9 +110,9 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 
 	logger.Success(cfg.Name + ": Deployed containers")
 
-	// reload caddy
-	if err := caddy.ReloadIfRunning(); err != nil {
-		err = fmt.Errorf("failed to reload caddy: %w", err)
+	// apply proxy configuration after containers are running
+	if err := caddy.UpdateProxy(cfg); err != nil {
+		err = fmt.Errorf("failed to update proxy configuration for %q: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 

@@ -290,22 +290,23 @@ func (m *Manager) Down(name string) error {
 		return err
 	}
 
-	if appState.Status != state.Deployed && appState.Status != state.Down {
-		logger.Warn(name + ": App is not currently deployed")
-		return fmt.Errorf("%q is not currently deployed", name)
-	}
-
 	appConfig, err := m.config.GetConfig(name)
 	if err != nil {
 		return err
 	}
+
+	// persist the pause before stopping containers so failed shutdowns cannot resume automation
+	appState.Paused = true
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	logger.Info(name + ": Automatic deployments paused")
 
 	err = docker.Down(context.Background(), appConfig)
 	if err != nil {
 		return err
 	}
 
-	appState.Paused = true
 	appState.Status = state.Down
 
 	if err := current.WriteState(); err != nil {
@@ -319,7 +320,6 @@ func (m *Manager) Down(name string) error {
 		return fmt.Errorf("failed to reload caddy: %w", err)
 	}
 
-	logger.Info(name + ": Automatic deployments paused")
 	logger.Success(name + ": Shutdown complete")
 	return nil
 }

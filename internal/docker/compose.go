@@ -41,18 +41,21 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 
 	args := []string{"compose", "-f", "./" + cfg.Compose}
 	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
-		overridePath, err := util.GetOverridePath(cfg.Name)
+		logger.Info(cfg.Name + ": Preparing Compose networking override")
+		overridePath, err := CreateComposeOverride(cfg)
 		if err != nil {
 			return err
 		}
+		logger.Debug(cfg.Name + ": Wrote Compose networking override to " + overridePath)
 		args = append(args, "-f", overridePath)
 	}
 	args = append(args,
 		"-p", cfg.Name,
 		"--env-file", envPath,
-		"up", "-d", "--build", "--remove-orphans",
+		"up", "-d", "--build", "--remove-orphans", "--wait", "--wait-timeout", "60",
 	)
 
+	logger.Info(cfg.Name + ": Starting containers and waiting for startup")
 	cmd := exec.CommandContext(ctx, "docker", args...)
 
 	cmd.Dir = appPath // run this command in the directory of the app
@@ -73,6 +76,16 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		return fmt.Errorf("compose deployment failed: %w\n%s", err, strings.TrimSpace(string(output)))
 	}
 
+	// keep the previous override until startup succeeds when disabling networking
+	if cfg.Network == nil || len(cfg.Network.Proxies) == 0 {
+		overridePath, err := util.GetOverridePath(cfg.Name)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(overridePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove unused networking override: %w", err)
+		}
+	}
 	return nil
 }
 

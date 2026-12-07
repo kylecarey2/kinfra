@@ -115,11 +115,6 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 		return err
 	}
 
-	// create networking files
-	if err = networking.AddToNetwork(cfg); err != nil {
-		return fmt.Errorf("generating network files: %w", err)
-	}
-
 	if err := current.UpsertAppState(state.AppState{
 		Name:          cfg.Name,
 		Status:        state.Pending,
@@ -150,7 +145,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
-	if err := caddy.ReloadIfRunning(); err != nil {
+	if err := caddy.UpdateProxy(cfg); err != nil {
 		err = fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
