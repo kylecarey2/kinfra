@@ -100,6 +100,7 @@ func (m *Manager) Sync() error {
 	if err != nil {
 		return err
 	}
+	m.config = cfg
 
 	currentState, err := state.ReadState()
 	if err != nil {
