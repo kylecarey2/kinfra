@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -101,7 +102,11 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		if err != nil {
 			return err
 		}
-		args = append(args, "-f", overridePath)
+		if _, err := os.Stat(overridePath); err == nil {
+			args = append(args, "-f", overridePath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	args = append(args,
 		"-p", cfg.Name,

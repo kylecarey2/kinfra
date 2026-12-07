@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
+	"github.com/kylecarey2/kinfra/internal/networking"
 
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
@@ -215,6 +217,13 @@ func (m *Manager) Remove(name string) error {
 		return err
 	}
 
+	if err := networking.RemoveFromNetwork(name); err != nil {
+		return fmt.Errorf("could not remove %q from network: %w", name, err)
+	}
+	if err := caddy.ReloadIfRunning(); err != nil {
+		return fmt.Errorf("failed to reload caddy: %w", err)
+	}
+
 	// remove app from state
 	current, err := state.ReadState()
 	if err != nil {
@@ -281,7 +290,7 @@ func (m *Manager) Down(name string) error {
 		return err
 	}
 
-	if appState.Status != state.Deployed {
+	if appState.Status != state.Deployed && appState.Status != state.Down {
 		logger.Warn(name + ": App is not currently deployed")
 		return fmt.Errorf("%q is not currently deployed", name)
 	}
@@ -302,6 +311,14 @@ func (m *Manager) Down(name string) error {
 	if err := current.WriteState(); err != nil {
 		return err
 	}
+
+	if err := networking.RemoveFromNetwork(name); err != nil {
+		return fmt.Errorf("could not remove %q from network: %w", name, err)
+	}
+	if err := caddy.ReloadIfRunning(); err != nil {
+		return fmt.Errorf("failed to reload caddy: %w", err)
+	}
+
 	logger.Info(name + ": Automatic deployments paused")
 	logger.Success(name + ": Shutdown complete")
 	return nil

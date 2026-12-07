@@ -11,13 +11,21 @@
 	}
 {{- end}}
 {{- end}}
+{{- $hasFallback := false}}
 {{- range $proxy := $proxies}}
 {{- if or (eq $proxy.Path "") (eq $proxy.Path "/")}}
+{{- $hasFallback = true}}
 
 	handle {
 		reverse_proxy {{$proxy.Service}}:{{$proxy.Port}}
 	}
 {{- end}}
+{{- end}}
+{{- if not $hasFallback}}
+
+	handle {
+		respond 404
+	}
 {{- end}}
 }
 {{end}}

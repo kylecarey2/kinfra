@@ -82,7 +82,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	registered, envCreated := false, false
 	defer func() {
 		if !registered {
-			retErr = errors.Join(retErr, os.RemoveAll(appPath))
+			retErr = errors.Join(retErr, os.RemoveAll(appPath), networking.RemoveFromNetwork(cfg.Name))
 			if envCreated {
 				retErr = errors.Join(retErr, os.Remove(appEnvPath))
 			}
@@ -151,15 +151,18 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
+	if err := caddy.ReloadIfRunning(); err != nil {
+		err = fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
 	appState.Status = state.Deployed
 	appState.DeployedCommit = commit
 	appState.DeployedAt = time.Now()
 	if err := current.WriteState(); err != nil {
 		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
 	}
-	if err := caddy.Refresh(); err != nil {
-		return fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
-	}
+
 	logger.Success(cfg.Name + ": Added and deployed application")
 	return nil
 }

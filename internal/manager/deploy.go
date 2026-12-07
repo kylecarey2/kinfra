@@ -117,7 +117,7 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	logger.Success(cfg.Name + ": Deployed containers")
 
 	// reload caddy
-	if err := caddy.Refresh(); err != nil {
+	if err := caddy.ReloadIfRunning(); err != nil {
 		err = fmt.Errorf("failed to reload caddy: %w", err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
