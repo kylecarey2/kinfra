@@ -92,7 +92,7 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	cfg.Compose = newConfig.Compose
 	cfg.Network = newConfig.Network
 
-	if err := validateComposeServices(appPath, cfg); err != nil {
+	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 	if err := m.config.UpdateConfig(cfg); err != nil {

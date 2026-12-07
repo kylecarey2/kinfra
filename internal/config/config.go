@@ -206,16 +206,9 @@ func (c *Config) checkConflicts(app AppConfig, skipName string) error {
 			if existing.Network != nil {
 				// check current proxies for network overlap
 				for _, existingProxy := range existing.Network.Proxies {
-					existingProxy.Domain = strings.ToLower(existingProxy.Domain)
-					if existingProxy.Path == "/" {
-						existingProxy.Path = ""
-					}
-					if newProxies, exists := newAppDomains[existingProxy.Domain]; exists {
-						for _, newProxy := range newProxies {
-							if newProxy.Path == existingProxy.Path {
-								return fmt.Errorf("conflicting network registration between %q and %q", app.Name, existing.Name)
-							}
-						}
+					domain := strings.ToLower(existingProxy.Domain)
+					if _, exists := newAppDomains[domain]; exists {
+						return fmt.Errorf("hostname %q is already registered to app %q", domain, existing.Name)
 					}
 				}
 			}

@@ -19,19 +19,17 @@ func AddToNetwork(app config.AppConfig) error {
 	}
 
 	logger.Info(app.Name + ": Preparing networking files")
-	proxyPath, err := caddy.CreateProxy(app)
-	if err != nil {
-		return err
-	}
-
-	logger.Debug(app.Name + ": Wrote Caddy proxy configuration to " + proxyPath)
-
 	overridePath, err := docker.CreateComposeOverride(app)
 	if err != nil {
 		return err
 	}
-
 	logger.Debug(app.Name + ": Wrote Compose networking override to " + overridePath)
+
+	proxyPath, err := caddy.CreateProxy(app)
+	if err != nil {
+		return err
+	}
+	logger.Debug(app.Name + ": Wrote Caddy proxy configuration to " + proxyPath)
 	for _, proxy := range app.Network.Proxies {
 		logger.Debug(fmt.Sprintf("%s: Prepared proxy route %s%s -> %s:%d",
 			app.Name, proxy.Domain, proxy.Path, util.NetworkAlias(app.Name, proxy.Service), proxy.Port))

@@ -16,7 +16,6 @@ import (
 	"github.com/kylecarey2/kinfra/internal/networking"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
-	"gopkg.in/yaml.v3"
 )
 
 func (m *Manager) addLocked(url string, envPath string) (retErr error) {
@@ -43,7 +42,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 		return fmt.Errorf("checkout configured branch %q: %w", cfg.Branch, err)
 	}
 	// assumes app configuration is the same on the default and configured branches
-	if err := validateComposeServices(tmpPath, cfg); err != nil {
+	if err := util.ValidateRepositoryFile(tmpPath, cfg.Compose); err != nil {
 		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
 	}
 
@@ -192,32 +191,6 @@ func (m *Manager) createTempClone(url string) (string, func(), error) {
 	}
 
 	return dest, cleanup, nil
-}
-
-func validateComposeServices(appPath string, cfg config.AppConfig) error {
-	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
-		return err
-	}
-	if cfg.Network == nil || len(cfg.Network.Proxies) == 0 {
-		return nil
-	}
-
-	data, err := os.ReadFile(filepath.Join(appPath, cfg.Compose))
-	if err != nil {
-		return err
-	}
-	var compose struct {
-		Services map[string]any `yaml:"services"`
-	}
-	if err := yaml.Unmarshal(data, &compose); err != nil {
-		return fmt.Errorf("invalid compose file %q: %w", cfg.Compose, err)
-	}
-	for _, proxy := range cfg.Network.Proxies {
-		if _, exists := compose.Services[proxy.Service]; !exists {
-			return fmt.Errorf("service %q is not defined in %q", proxy.Service, cfg.Compose)
-		}
-	}
-	return nil
 }
 
 func (m *Manager) createAppConfig(path string, url string) (config.AppConfig, error) {
