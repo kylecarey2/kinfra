@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
+	"github.com/kylecarey2/kinfra/internal/networking"
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
@@ -39,6 +41,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	if err := git.CheckoutCommit(context.Background(), tmpPath, "refs/heads/"+cfg.Branch); err != nil {
 		return fmt.Errorf("checkout configured branch %q: %w", cfg.Branch, err)
 	}
+	// assumes app configuration is the same on the default and configured branches
 	if err := util.ValidateRepositoryFile(tmpPath, cfg.Compose); err != nil {
 		return fmt.Errorf("branch %q compose: %w", cfg.Branch, err)
 	}
@@ -78,7 +81,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	registered, envCreated := false, false
 	defer func() {
 		if !registered {
-			retErr = errors.Join(retErr, os.RemoveAll(appPath))
+			retErr = errors.Join(retErr, os.RemoveAll(appPath), networking.RemoveFromNetwork(cfg.Name))
 			if envCreated {
 				retErr = errors.Join(retErr, os.Remove(appEnvPath))
 			}
@@ -142,12 +145,18 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
+	if err := caddy.UpdateProxy(cfg); err != nil {
+		err = fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
 	appState.Status = state.Deployed
 	appState.DeployedCommit = commit
 	appState.DeployedAt = time.Now()
 	if err := current.WriteState(); err != nil {
 		return fmt.Errorf("containers deployed, but deployment state could not be saved: %w", err)
 	}
+
 	logger.Success(cfg.Name + ": Added and deployed application")
 	return nil
 }

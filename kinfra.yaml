@@ -1,3 +1,17 @@
-name: kc-api
+# Example kinfra.yaml file for development reference
+
+name: kygle
 branch: main
 compose: compose.yaml
+
+# if empty, don't do anything for network
+network:
+  proxies:
+    - domain: kygle.xyz # can have multiple of these if multiple services need exposed
+      port: 80
+      service: frontend # specify the service under services in compose.yaml to expose
+
+    - domain: kygle.xyz # can have multiple of these if multiple services need exposed
+      port: 8000
+      service: backend # specify the service under services in compose.yaml to expose
+      path: /api # route path specific traffic to this service

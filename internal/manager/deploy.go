@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
+
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
@@ -75,6 +78,30 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 
 	logger.Success(cfg.Name + ": Checked out commit " + formatCommit(commit))
 
+	// get updated config
+	newConfig, err := config.ReadAppConfig(filepath.Join(appPath, "kinfra.yaml"))
+	if err != nil {
+		err = fmt.Errorf("read app %q configuration: %w", cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	if newConfig.Name != cfg.Name {
+		err = fmt.Errorf("app name cannot change from %q to %q", cfg.Name, newConfig.Name)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	cfg.Branch = newConfig.Branch
+	cfg.Compose = newConfig.Compose
+	cfg.Network = newConfig.Network
+
+	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	if err := m.config.UpdateConfig(cfg); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	if err := m.config.WriteConfig(); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
 	// deploy with docker
 	if err := docker.Deploy(context.Background(), cfg); err != nil {
 		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
@@ -82,6 +109,12 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
+
+	// apply proxy configuration after containers are running
+	if err := caddy.UpdateProxy(cfg); err != nil {
+		err = fmt.Errorf("failed to update proxy configuration for %q: %w", cfg.Name, err)
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
 
 	// write new state
 	appState.Status = state.Deployed

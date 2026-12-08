@@ -1,0 +1,23 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: kinfra-caddy
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - ./:/etc/caddy:ro
+      - ./data:/data
+      - ./config:/config
+
+    networks:
+      - kinfra
+
+networks:
+  kinfra:
+    external: true
+    name: kinfra-network

@@ -68,6 +68,14 @@ var validName = regexp.MustCompile(
 	`^[a-z0-9][a-z0-9-]*$`,
 )
 
+var validDomain = regexp.MustCompile(
+	`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$`,
+)
+
+var validPath = regexp.MustCompile(
+	`^(/[a-zA-Z0-9_./~-]*)?$`,
+)
+
 func ValidateBranch(branch string) error {
 	// Reject reflog expressions before Git can expand them using the current repository.
 	if branch == "" || strings.HasPrefix(branch, "-") || strings.Contains(branch, "@{") {
@@ -96,5 +104,25 @@ func ValidateAppName(name string) error {
 			name,
 		)
 	}
+	return nil
+}
+
+func ValidateDomain(domain string) error {
+	if domain == "localhost" {
+		return nil
+	}
+
+	if !validDomain.MatchString(domain) {
+		return fmt.Errorf("invalid domain name %q", domain)
+	}
+
+	return nil
+}
+
+func ValidatePath(path string) error {
+	if !validPath.MatchString(path) {
+		return fmt.Errorf("invalid path %q", path)
+	}
+
 	return nil
 }

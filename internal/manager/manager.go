@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
 	"github.com/kylecarey2/kinfra/internal/docker"
+	"github.com/kylecarey2/kinfra/internal/networking"
 
 	"github.com/kylecarey2/kinfra/internal/git"
 	"github.com/kylecarey2/kinfra/internal/logger"
@@ -100,6 +102,7 @@ func (m *Manager) Sync() error {
 	if err != nil {
 		return err
 	}
+	m.config = cfg
 
 	currentState, err := state.ReadState()
 	if err != nil {
@@ -214,6 +217,13 @@ func (m *Manager) Remove(name string) error {
 		return err
 	}
 
+	if err := networking.RemoveFromNetwork(name); err != nil {
+		return fmt.Errorf("could not remove %q from network: %w", name, err)
+	}
+	if err := caddy.ReloadIfRunning(); err != nil {
+		return fmt.Errorf("failed to reload caddy: %w", err)
+	}
+
 	// remove app from state
 	current, err := state.ReadState()
 	if err != nil {
@@ -280,28 +290,36 @@ func (m *Manager) Down(name string) error {
 		return err
 	}
 
-	if appState.Status != state.Deployed {
-		logger.Warn(name + ": App is not currently deployed")
-		return fmt.Errorf("%q is not currently deployed", name)
-	}
-
 	appConfig, err := m.config.GetConfig(name)
 	if err != nil {
 		return err
 	}
+
+	// persist the pause before stopping containers so failed shutdowns cannot resume automation
+	appState.Paused = true
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	logger.Info(name + ": Automatic deployments paused")
 
 	err = docker.Down(context.Background(), appConfig)
 	if err != nil {
 		return err
 	}
 
-	appState.Paused = true
 	appState.Status = state.Down
 
 	if err := current.WriteState(); err != nil {
 		return err
 	}
-	logger.Info(name + ": Automatic deployments paused")
+
+	if err := networking.RemoveFromNetwork(name); err != nil {
+		return fmt.Errorf("could not remove %q from network: %w", name, err)
+	}
+	if err := caddy.ReloadIfRunning(); err != nil {
+		return fmt.Errorf("failed to reload caddy: %w", err)
+	}
+
 	logger.Success(name + ": Shutdown complete")
 	return nil
 }

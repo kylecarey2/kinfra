@@ -1,0 +1,3 @@
+# Managed by Kinfra. Do not edit.
+
+import apps/*.caddyfile
