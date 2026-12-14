@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/template"
@@ -140,6 +141,51 @@ func Status(ctx context.Context) string {
 	}
 
 	return "running"
+}
+
+func EditCaddyfile(noReload bool) error {
+	base, err := util.GetCaddyPath()
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(base, "Caddyfile")
+
+	logger.Info("Opening Caddyfile")
+
+	data, changed, err := util.EditFile(path)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		logger.Info("No changes detected")
+		return nil
+	}
+
+	message := "Apply changes to Caddyfile and reload (y/n): "
+	if noReload {
+		message = "Apply changes to Caddyfile (will not reload) (y/n): "
+	}
+	ans, err := logger.Prompt(message)
+	if err != nil {
+		return err
+	}
+
+	if strings.ToLower(ans) != "y" {
+		return fmt.Errorf("could not confirm the edit of Caddyfile")
+	}
+
+	if err = util.WriteAtomicFile(path, data); err != nil {
+		return err
+	}
+
+	logger.Success("Updated Caddyfile")
+	if noReload {
+		logger.Info("Caddy was not reloaded; run kinfra caddy reload to apply changes")
+		return nil
+	}
+
+	return ReloadIfRunning()
 }
 
 func generateProxyContent(app config.AppConfig) ([]byte, error) {
