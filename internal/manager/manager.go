@@ -403,3 +403,11 @@ func (m *Manager) EditEnvFile(name string, noDeploy bool) error {
 
 	return m.deployLocked(appConfig, appState.DeployedCommit, PreservePause)
 }
+
+func (m *Manager) Logs(ctx context.Context, name string, services []string, options docker.LogsOptions, stdout, stderr io.Writer) error {
+	cfg, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+	return docker.Logs(ctx, cfg, services, options, stdout, stderr)
+}

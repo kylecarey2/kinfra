@@ -34,6 +34,7 @@ func NewRootCommand() *cobra.Command {
 	root.AddCommand(&DownCommand)
 	root.AddCommand(&CaddyCommand)
 	root.AddCommand(&EnvCommand)
+	root.AddCommand(&LogsCommand)
 
 	return root
 }
