@@ -124,7 +124,7 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 	args = append(args,
 		"-p", cfg.Name,
 		"--env-file", envPath,
-		"down",
+		"down", "--remove-orphans",
 	)
 
 	cmd := exec.CommandContext(ctx, "docker", args...)

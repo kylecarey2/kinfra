@@ -65,7 +65,7 @@ func DownCaddyContainer(ctx context.Context, compose string) error {
 		"docker", "compose",
 		"-f", "./"+compose,
 		"-p", caddyContainerName,
-		"down",
+		"down", "--remove-orphans",
 	)
 
 	cmd.Dir = caddyPath

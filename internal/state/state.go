@@ -22,7 +22,8 @@ const (
 )
 
 type State struct {
-	Apps []AppState
+	PauseAllDeployments bool       `json:"pauseAllDeployments"`
+	Apps                []AppState `json:"apps"`
 }
 
 type AppState struct {
@@ -66,8 +67,8 @@ func ReadState() (*State, error) {
 	}
 
 	// parse data
-	if err := json.Unmarshal(data, &state.Apps); err != nil {
-		return nil, fmt.Errorf("invalid config.json: %w", err)
+	if err := json.Unmarshal(data, state); err != nil {
+		return nil, fmt.Errorf("invalid state.json: %w", err)
 	}
 
 	return state, nil
@@ -127,7 +128,7 @@ func (s *State) WriteState() error {
 	}
 
 	// serialize into json with indent of 2 spaces
-	data, err := json.MarshalIndent(s.Apps, "", "  ")
+	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}

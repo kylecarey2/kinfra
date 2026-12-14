@@ -11,22 +11,24 @@ import (
 	"github.com/kylecarey2/kinfra/internal/state"
 )
 
-func (m *Manager) printStatus(w io.Writer, apps []state.AppState) error {
+func (m *Manager) printStatus(w io.Writer, current *state.State) error {
+	fmt.Fprintf(w, "Global pause: %t\n", current.PauseAllDeployments)
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 
-	if len(apps) < 1 {
+	if len(current.Apps) < 1 {
 		logger.Warn("No applications are registered")
 		return nil
 	}
 
-	fmt.Fprintln(tw, "APP\tSTATUS\tCOMMIT\tDEPLOYED")
+	fmt.Fprintln(tw, "APP\tSTATUS\tPAUSED\tCOMMIT\tDEPLOYED")
 
-	for _, app := range apps {
+	for _, app := range current.Apps {
 		commit := formatCommit(app.DeployedCommit)
 
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%t\t%s\t%s\n",
 			app.Name,
 			app.Status,
+			app.Paused || current.PauseAllDeployments,
 			commit,
 			formatAge(app.DeployedAt),
 		)
@@ -35,7 +37,7 @@ func (m *Manager) printStatus(w io.Writer, apps []state.AppState) error {
 	return tw.Flush()
 }
 
-func printAppStatus(w io.Writer, cfg config.AppConfig, app state.AppState) error {
+func printAppStatus(w io.Writer, cfg config.AppConfig, app state.AppState, globalPause bool) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 	commit := formatCommit(app.DeployedCommit)
 
@@ -47,8 +49,8 @@ func printAppStatus(w io.Writer, cfg config.AppConfig, app state.AppState) error
 	if !app.DeployedAt.IsZero() {
 		deployed = app.DeployedAt.Local().Format("Jan 2, 2006 at 3:04 PM")
 	}
-	fmt.Fprintf(tw, "App:\t%s\nStatus:\t%s\nCommit:\t%s\nDeployed:\t%s\nPaused:\t%t\n",
-		app.Name, app.Status, commit, deployed, app.Paused)
+	fmt.Fprintf(tw, "App:\t%s\nStatus:\t%s\nCommit:\t%s\nDeployed:\t%s\nPaused:\t%t\nApp pause:\t%t\nGlobal pause:\t%t\n",
+		app.Name, app.Status, commit, deployed, app.Paused || globalPause, app.Paused, globalPause)
 	return tw.Flush()
 }
 

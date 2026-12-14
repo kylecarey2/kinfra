@@ -8,8 +8,9 @@ import (
 )
 
 func main() {
-	if err := cli.NewRootCommand().Execute(); err != nil {
+	if cmd, err := cli.NewRootCommand().ExecuteC(); err != nil {
 		logger.Error("Command failed", err)
+		logger.Info("Run '" + cmd.CommandPath() + " --help' for usage and options")
 		os.Exit(1)
 	}
 }

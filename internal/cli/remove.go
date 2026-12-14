@@ -10,9 +10,10 @@ import (
 )
 
 var RemoveCommand = cobra.Command{
-	Use:   "remove <name>",
-	Short: "Remove an app from Kinfra",
-	Args:  cobra.ExactArgs(1),
+	Use:               "remove <name>",
+	Short:             "Remove an app from Kinfra",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeAppNames,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appManager, err := manager.NewManager()
 		if err != nil {
