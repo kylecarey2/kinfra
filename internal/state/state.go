@@ -34,6 +34,7 @@ type AppState struct {
 	DeployedCommit string    `json:"deployedCommit,omitempty"`
 	InitialCommit  string    `json:"initialCommit,omitempty"`
 	StartedAt      time.Time `json:"startedAt,omitempty"`
+	FailedAt       time.Time `json:"failedAt,omitempty"`
 	DeployedAt     time.Time `json:"deployedAt,omitempty"`
 	Paused         bool      `json:"paused"` // pausing automated deployments (for if a certain commit was deployed we don't want to override)
 }

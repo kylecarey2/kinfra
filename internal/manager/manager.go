@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
@@ -18,6 +19,8 @@ import (
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
+
+const failedDeploymentCooldown = 15 * time.Minute
 
 type Manager struct {
 	config *config.Config
@@ -124,7 +127,7 @@ func (m *Manager) Sync(ctx context.Context) error {
 	}
 
 	var globalErr error
-	var deployed, unchanged, paused, failed int
+	var deployed, unchanged, paused, coolingDown, failed int
 
 	// iterate over each app in config
 	for _, app := range cfg.Apps {
@@ -163,6 +166,16 @@ func (m *Manager) Sync(ctx context.Context) error {
 			continue
 		}
 
+		// cooldown handling (why continually fail?)
+		if appState.Status == state.Failed &&
+			appState.TargetCommit == commit &&
+			!appState.FailedAt.IsZero() &&
+			time.Since(appState.FailedAt) < failedDeploymentCooldown {
+			logger.Debug(app.Name + ": Skipped because this commit is cooling down after a failed deployment")
+			coolingDown++
+			continue
+		}
+
 		if err = m.deployLocked(ctx, app, commit, PreservePause); err != nil {
 			globalErr = errors.Join(globalErr, fmt.Errorf("sync app %q: %w", app.Name, err))
 			failed++
@@ -171,7 +184,7 @@ func (m *Manager) Sync(ctx context.Context) error {
 		deployed++
 	}
 
-	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d failed", deployed, unchanged, paused, failed))
+	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d cooling down, %d failed", deployed, unchanged, paused, coolingDown, failed))
 	return errors.Join(globalErr, ctx.Err())
 }
 

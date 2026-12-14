@@ -141,5 +141,6 @@ func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit
 
 func writeFailedDeployment(current *state.State, appState *state.AppState) error {
 	appState.Status = state.Failed
+	appState.FailedAt = time.Now()
 	return current.WriteState()
 }
