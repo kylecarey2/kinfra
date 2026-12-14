@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
@@ -322,4 +323,79 @@ func (m *Manager) Down(name string) error {
 
 	logger.Success(name + ": Shutdown complete")
 	return nil
+}
+
+func (m *Manager) EditEnvFile(name string, noDeploy bool) error {
+	// editing env file
+	envPath, err := util.GetEnvPath(name)
+	if err != nil {
+		return err
+	}
+
+	logger.Info("Opening environment file for " + name)
+
+	data, changed, err := util.EditFile(envPath)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		logger.Info("No changes detected")
+		return nil
+	}
+
+	// redeploy process
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+
+	appState, err := current.GetAppState(name)
+	if err != nil {
+		return err
+	}
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
+
+	appConfig, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+
+	// prompt for permission and replace
+	message := "Apply changes and redeploy " + name + " at " + appState.DeployedCommit + " (y/n): "
+	if noDeploy || appState.Status == state.Down || appState.DeployedCommit == "" {
+		message = "Apply changes to " + name + "'s environment file (will not deploy) (y/n): "
+	}
+
+	ans, err := logger.Prompt(message)
+	if err != nil {
+		return err
+	}
+
+	if strings.ToLower(ans) != "y" {
+		return fmt.Errorf("could not confirm the edit of %q", name)
+	}
+
+	// replace env
+	if err = util.WriteAtomicFile(envPath, data); err != nil {
+		return err
+	}
+
+	logger.Success("Successfully updated " + name + "'s environment file")
+
+	// don't start the deployment process
+	if noDeploy || appState.Status == state.Down || appState.DeployedCommit == "" {
+		return nil
+	}
+
+	// acqurire lock here (to not block if user awaits awhile to edit/approve)
+	unlock, err := state.TryLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	return m.deployLocked(appConfig, appState.DeployedCommit, PreservePause)
 }
