@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,15 +16,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func CreateComposeOverride(app config.AppConfig) (string, error) {
+func CreateComposeOverride(ctx context.Context, app config.AppConfig) (string, error) {
 	// get compose override content
-	content, err := generateOverrideContent(app)
+	content, err := generateOverrideContent(ctx, app)
 	if err != nil {
 		return "", err
 	}
 
 	// validate the merged configuration before replacing the override
-	if _, err := readComposeConfig(app, content); err != nil {
+	if _, err := readComposeConfig(ctx, app, content); err != nil {
 		return "", err
 	}
 
@@ -40,8 +41,8 @@ func CreateComposeOverride(app config.AppConfig) (string, error) {
 	return path, nil
 }
 
-func generateOverrideContent(app config.AppConfig) ([]byte, error) {
-	content, err := readComposeConfig(app, nil)
+func generateOverrideContent(ctx context.Context, app config.AppConfig) ([]byte, error) {
+	content, err := readComposeConfig(ctx, app, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func generateOverrideContent(app config.AppConfig) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		content, err = readComposeConfig(app, probe, "--no-consistency")
+		content, err = readComposeConfig(ctx, app, probe, "--no-consistency")
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +126,10 @@ func generateOverrideContent(app config.AppConfig) ([]byte, error) {
 	return append(header, content...), nil
 }
 
-func readComposeConfig(app config.AppConfig, override []byte, options ...string) ([]byte, error) {
+func readComposeConfig(ctx context.Context, app config.AppConfig, override []byte, options ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+
 	appPath, err := util.GetAppPath(app.Name)
 	if err != nil {
 		return nil, err
@@ -145,7 +149,8 @@ func readComposeConfig(app config.AppConfig, override []byte, options ...string)
 	}
 	args = append(args, "-p", app.Name, "--env-file", envPath, "config", "--format", "json")
 	args = append(args, options...)
-	cmd := exec.CommandContext(context.Background(), "docker", args...)
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = commandWaitDelay
 	cmd.Dir = appPath
 	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
 		"KINFRA_ENV_FILE="+envPath,
@@ -158,7 +163,7 @@ func readComposeConfig(app config.AppConfig, override []byte, options ...string)
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("validate app %q compose: %w\n%s", app.Name, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("validate app %q compose: %w\n%s", app.Name, errors.Join(err, ctx.Err()), strings.TrimSpace(stderr.String()))
 	}
 	logger.Debug(stderr.String())
 	return output, nil

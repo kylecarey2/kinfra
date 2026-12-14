@@ -18,12 +18,12 @@ import (
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
-func (m *Manager) addLocked(url string, envPath string) (retErr error) {
+func (m *Manager) addLocked(ctx context.Context, url string, envPath string) (retErr error) {
 	timeStart := time.Now()
 	logger.Info("Adding application")
 
 	// clone repository to temporary path for validation
-	tmpPath, remove, err := m.createTempClone(url)
+	tmpPath, remove, err := m.createTempClone(ctx, url)
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 
 	logger.Success(cfg.Name + ": Read kinfra.yaml")
 
-	if err := git.CheckoutCommit(context.Background(), tmpPath, "refs/heads/"+cfg.Branch); err != nil {
+	if err := git.CheckoutCommit(ctx, tmpPath, "refs/heads/"+cfg.Branch); err != nil {
 		return fmt.Errorf("checkout configured branch %q: %w", cfg.Branch, err)
 	}
 	// assumes app configuration is the same on the default and configured branches
@@ -61,7 +61,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	commit, err := git.GetCurrentCommit(tmpPath)
+	commit, err := git.GetCurrentCommit(ctx, tmpPath)
 	if err != nil {
 		return fmt.Errorf("read initial commit: %w", err)
 	}
@@ -139,13 +139,13 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	}
 
 	logger.Info(cfg.Name + ": Deploying containers")
-	if err := docker.Deploy(context.Background(), cfg); err != nil {
+	if err := docker.Deploy(ctx, cfg); err != nil {
 		err = fmt.Errorf("app %q deployment failed; retry with kinfra deploy %s: %w", cfg.Name, cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
 	logger.Success(cfg.Name + ": Deployed containers")
-	if err := caddy.UpdateProxy(cfg); err != nil {
+	if err := caddy.UpdateProxy(ctx, cfg); err != nil {
 		err = fmt.Errorf("app %q network could not be refreshed: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
@@ -161,7 +161,7 @@ func (m *Manager) addLocked(url string, envPath string) (retErr error) {
 	return nil
 }
 
-func (m *Manager) createTempClone(url string) (string, func(), error) {
+func (m *Manager) createTempClone(ctx context.Context, url string) (string, func(), error) {
 	base, err := util.GetBasePath()
 	if err != nil {
 		return "", nil, err
@@ -176,7 +176,7 @@ func (m *Manager) createTempClone(url string) (string, func(), error) {
 		return "", nil, err
 	}
 
-	if err := git.Clone(context.Background(), url, dest); err != nil {
+	if err := git.Clone(ctx, url, dest); err != nil {
 		_ = os.RemoveAll(dest)
 		return "", nil, err
 	}

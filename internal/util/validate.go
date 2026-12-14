@@ -1,6 +1,7 @@
 package util
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 var ErrInvalidGithubURL = errors.New("invalid GitHub URL")
@@ -81,8 +83,12 @@ func ValidateBranch(branch string) error {
 	if branch == "" || strings.HasPrefix(branch, "-") || strings.Contains(branch, "@{") {
 		return fmt.Errorf("invalid branch %q: expected a Git branch name", branch)
 	}
-	if err := exec.Command("git", "check-ref-format", "--branch", branch).Run(); err != nil {
-		return fmt.Errorf("invalid branch %q: Git branch validation failed: %w", branch, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "check-ref-format", "--branch", branch)
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("invalid branch %q: Git branch validation failed: %w", branch, errors.Join(err, ctx.Err()))
 	}
 	return nil
 }

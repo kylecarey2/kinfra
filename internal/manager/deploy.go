@@ -25,7 +25,11 @@ const (
 	ResumeAutomation
 )
 
-func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy PausePolicy) error {
+func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit string, pausePolicy PausePolicy) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	// get current state
 	current, err := state.ReadState()
 	if err != nil {
@@ -72,7 +76,7 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	}
 
 	// checkout the commit
-	if err := git.CheckoutCommit(context.Background(), appPath, commit); err != nil {
+	if err := git.CheckoutCommit(ctx, appPath, commit); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
@@ -103,7 +107,7 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	}
 
 	// deploy with docker
-	if err := docker.Deploy(context.Background(), cfg); err != nil {
+	if err := docker.Deploy(ctx, cfg); err != nil {
 		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
@@ -111,7 +115,7 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	logger.Success(cfg.Name + ": Deployed containers")
 
 	// apply proxy configuration after containers are running
-	if err := caddy.UpdateProxy(cfg); err != nil {
+	if err := caddy.UpdateProxy(ctx, cfg); err != nil {
 		err = fmt.Errorf("failed to update proxy configuration for %q: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}

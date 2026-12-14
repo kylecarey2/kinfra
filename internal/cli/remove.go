@@ -31,6 +31,6 @@ var RemoveCommand = cobra.Command{
 			return fmt.Errorf("could not confirm the removal of %q", name)
 		}
 
-		return appManager.Remove(name)
+		return appManager.Remove(cmd.Context(), name)
 	},
 }
