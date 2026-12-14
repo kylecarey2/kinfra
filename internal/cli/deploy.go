@@ -12,9 +12,10 @@ var (
 )
 
 var DeployCommand = cobra.Command{
-	Use:   "deploy <app-name>",
-	Short: "Manually deploy an application",
-	Args:  cobra.ExactArgs(1),
+	Use:               "deploy <app-name>",
+	Short:             "Manually deploy an application",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeAppNames,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appManager, err := manager.NewManager()
 		if err != nil {

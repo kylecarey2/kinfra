@@ -11,6 +11,9 @@ func NewRootCommand() *cobra.Command {
 		Short:         "A Git to Docker Compose deployment tool",
 		SilenceErrors: true,
 		SilenceUsage:  true,
+		CompletionOptions: cobra.CompletionOptions{
+			HiddenDefaultCmd: true,
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			logger.Info("Hello from Kinfra, the simplest deployment tool!")
 			logger.Info("Use 'kinfra --help' for help")
