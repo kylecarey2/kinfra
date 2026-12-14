@@ -389,15 +389,6 @@ func (m *Manager) EditEnvFile(ctx context.Context, name string, noDeploy bool) e
 		return err
 	}
 
-	if err = m.refreshConfig(); err != nil {
-		return err
-	}
-
-	appConfig, err := m.config.GetConfig(name)
-	if err != nil {
-		return err
-	}
-
 	// prompt for permission and replace
 	message := "Apply changes and redeploy " + name + " at " + appState.DeployedCommit + " (y/n): "
 	if noDeploy || appState.Status == state.Down || appState.DeployedCommit == "" {
@@ -425,14 +416,37 @@ func (m *Manager) EditEnvFile(ctx context.Context, name string, noDeploy bool) e
 		return nil
 	}
 
-	// acqurire lock here (to not block if user awaits awhile to edit/approve)
+	// lock only the optional redeployment
 	unlock, err := state.TryLock()
 	if err != nil {
-		return err
+		return fmt.Errorf("environment file saved, but app %q was not redeployed: %w", name, err)
 	}
 	defer unlock()
 
-	return m.deployLocked(ctx, appConfig, appState.DeployedCommit, PreservePause)
+	latest, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	latestApp, err := latest.GetAppState(name)
+	if err != nil {
+		return err
+	}
+	if latestApp.DeployedCommit != appState.DeployedCommit ||
+		latestApp.Status != appState.Status ||
+		latestApp.Paused != appState.Paused ||
+		latest.PauseAllDeployments != current.PauseAllDeployments {
+		return fmt.Errorf("environment file saved, but app %q deployment or pause state changed while confirming; redeployment skipped", name)
+	}
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
+	appConfig, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+
+	return m.deployLocked(ctx, appConfig, latestApp.DeployedCommit, PreservePause)
 }
 
 func (m *Manager) Logs(ctx context.Context, name string, services []string, options docker.LogsOptions, stdout, stderr io.Writer) error {
