@@ -109,6 +109,10 @@ func (m *Manager) Sync() error {
 	if err != nil {
 		return err
 	}
+	if currentState.PauseAllDeployments {
+		logger.Info("Sync skipped: automatic deployments are globally paused")
+		return nil
+	}
 
 	var globalErr error
 	var deployed, unchanged, paused, failed int
@@ -165,7 +169,7 @@ func (m *Manager) Status(w io.Writer) error {
 		return err
 	}
 
-	return m.printStatus(w, current.Apps)
+	return m.printStatus(w, current)
 }
 
 func (m *Manager) AppStatus(name string, w io.Writer) error {
@@ -181,7 +185,7 @@ func (m *Manager) AppStatus(name string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return printAppStatus(w, cfg, *app)
+	return printAppStatus(w, cfg, *app, current.PauseAllDeployments)
 }
 
 func (m *Manager) Remove(name string) error {
