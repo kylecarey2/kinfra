@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kylecarey2/kinfra/internal/caddy"
@@ -25,7 +26,11 @@ const (
 	ResumeAutomation
 )
 
-func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy PausePolicy) error {
+func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit string, pausePolicy PausePolicy) (retErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	// get current state
 	current, err := state.ReadState()
 	if err != nil {
@@ -71,8 +76,25 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		return err
 	}
 
+	previousCommit, err := git.GetCurrentCommit(ctx, appPath)
+	if err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	accepted := false
+	defer func() {
+		if accepted {
+			return
+		}
+		// allow bounded local recovery even when the deployment was cancelled
+		if err := git.CheckoutLocalCommit(context.WithoutCancel(ctx), appPath, previousCommit); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("restore previous checkout for app %q: %w", cfg.Name, err))
+			return
+		}
+		logger.Warn(cfg.Name + ": Rejected deployment; restored previous checkout " + formatCommit(previousCommit))
+	}()
+
 	// checkout the commit
-	if err := git.CheckoutCommit(context.Background(), appPath, commit); err != nil {
+	if err := git.CheckoutCommit(ctx, appPath, commit); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
 
@@ -88,22 +110,37 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 		err = fmt.Errorf("app name cannot change from %q to %q", cfg.Name, newConfig.Name)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	cfg.Branch = newConfig.Branch
+	// keep watching the current branch until deployment succeeds
+	if cfg.Branch != newConfig.Branch {
+		if _, err := git.GetBranchCommit(ctx, cfg.URL, newConfig.Branch); err != nil {
+			err = fmt.Errorf("app %q new branch %q: %w", cfg.Name, newConfig.Branch, err)
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+	}
 	cfg.Compose = newConfig.Compose
 	cfg.Network = newConfig.Network
 
 	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	if err := m.config.UpdateConfig(cfg); err != nil {
+	candidateConfig := &config.Config{Apps: slices.Clone(m.config.Apps)}
+	if err := candidateConfig.UpdateConfig(cfg); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	if err := m.config.WriteConfig(); err != nil {
+	if err := docker.ValidateCompose(ctx, cfg); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	if err := candidateConfig.WriteConfig(); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	m.config = candidateConfig
+	accepted = true
 
 	// deploy with docker
-	if err := docker.Deploy(context.Background(), cfg); err != nil {
+	if err := docker.Deploy(ctx, cfg); err != nil {
 		err = fmt.Errorf("failed to deploy commit %q for app %q: %w", commit, cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
@@ -111,9 +148,23 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 	logger.Success(cfg.Name + ": Deployed containers")
 
 	// apply proxy configuration after containers are running
-	if err := caddy.UpdateProxy(cfg); err != nil {
+	if err := caddy.UpdateProxy(ctx, cfg); err != nil {
 		err = fmt.Errorf("failed to update proxy configuration for %q: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
+	if cfg.Branch != newConfig.Branch {
+		cfg.Branch = newConfig.Branch
+		promotedConfig := &config.Config{Apps: slices.Clone(m.config.Apps)}
+		if err := promotedConfig.UpdateConfig(cfg); err != nil {
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+		if err := promotedConfig.WriteConfig(); err != nil {
+			err = fmt.Errorf("containers deployed, but app %q watched branch could not be saved: %w", cfg.Name, err)
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+		m.config = promotedConfig
+		logger.Info(cfg.Name + ": Now watching branch " + cfg.Branch)
 	}
 
 	// write new state
@@ -137,5 +188,6 @@ func (m *Manager) deployLocked(cfg config.AppConfig, commit string, pausePolicy 
 
 func writeFailedDeployment(current *state.State, appState *state.AppState) error {
 	appState.Status = state.Failed
+	appState.FailedAt = time.Now()
 	return current.WriteState()
 }

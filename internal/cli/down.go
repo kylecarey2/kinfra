@@ -16,6 +16,6 @@ var DownCommand = cobra.Command{
 			return err
 		}
 
-		return appManager.Down(args[0])
+		return appManager.Down(cmd.Context(), args[0])
 	},
 }

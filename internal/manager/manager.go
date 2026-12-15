@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/kylecarey2/kinfra/internal/caddy"
 	"github.com/kylecarey2/kinfra/internal/config"
@@ -18,6 +19,8 @@ import (
 	"github.com/kylecarey2/kinfra/internal/state"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
+
+const failedDeploymentCooldown = 15 * time.Minute
 
 type Manager struct {
 	config *config.Config
@@ -44,7 +47,10 @@ func NewManager() (*Manager, error) {
 	}, nil
 }
 
-func (m *Manager) Add(url string, envPath string) error {
+func (m *Manager) Add(ctx context.Context, url string, envPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	unlock, err := state.TryLock()
 	if err != nil {
 		return err
@@ -55,10 +61,13 @@ func (m *Manager) Add(url string, envPath string) error {
 		return err
 	}
 
-	return m.addLocked(url, envPath)
+	return m.addLocked(ctx, url, envPath)
 }
 
-func (m *Manager) Deploy(name string, targetCommit string) error {
+func (m *Manager) Deploy(ctx context.Context, name string, targetCommit string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// acquire state lock
 	unlock, err := state.TryLock()
 	if err != nil {
@@ -82,16 +91,19 @@ func (m *Manager) Deploy(name string, targetCommit string) error {
 	if targetCommit != "" {
 		policy = PauseAutomation
 	} else {
-		targetCommit, err = git.GetBranchCommit(context.Background(), cfg.URL, cfg.Branch)
+		targetCommit, err = git.GetBranchCommit(ctx, cfg.URL, cfg.Branch)
 		if err != nil {
 			return err
 		}
 	}
 
-	return m.deployLocked(cfg, targetCommit, policy)
+	return m.deployLocked(ctx, cfg, targetCommit, policy)
 }
 
-func (m *Manager) Sync() error {
+func (m *Manager) Sync(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	unlock, err := state.TryLock()
 	if err != nil {
 		return err
@@ -115,10 +127,13 @@ func (m *Manager) Sync() error {
 	}
 
 	var globalErr error
-	var deployed, unchanged, paused, failed int
+	var deployed, unchanged, paused, coolingDown, failed int
 
 	// iterate over each app in config
 	for _, app := range cfg.Apps {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(globalErr, err)
+		}
 		appState, err := currentState.GetAppState(app.Name)
 		if err != nil {
 			// deployLocked will recreate a missing initial state.
@@ -133,7 +148,7 @@ func (m *Manager) Sync() error {
 
 		// fetch most recent commit
 		logger.Debug(app.Name + ": Checking branch " + app.Branch)
-		commit, err := git.GetBranchCommit(context.Background(), app.URL, app.Branch)
+		commit, err := git.GetBranchCommit(ctx, app.URL, app.Branch)
 		if err != nil {
 			globalErr = errors.Join(
 				globalErr,
@@ -151,7 +166,17 @@ func (m *Manager) Sync() error {
 			continue
 		}
 
-		if err = m.deployLocked(app, commit, PreservePause); err != nil {
+		// cooldown handling (why continually fail?)
+		if appState.Status == state.Failed &&
+			appState.TargetCommit == commit &&
+			!appState.FailedAt.IsZero() &&
+			time.Since(appState.FailedAt) < failedDeploymentCooldown {
+			logger.Debug(app.Name + ": Skipped because this commit is cooling down after a failed deployment")
+			coolingDown++
+			continue
+		}
+
+		if err = m.deployLocked(ctx, app, commit, PreservePause); err != nil {
 			globalErr = errors.Join(globalErr, fmt.Errorf("sync app %q: %w", app.Name, err))
 			failed++
 			continue
@@ -159,8 +184,8 @@ func (m *Manager) Sync() error {
 		deployed++
 	}
 
-	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d failed", deployed, unchanged, paused, failed))
-	return globalErr
+	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d cooling down, %d failed", deployed, unchanged, paused, coolingDown, failed))
+	return errors.Join(globalErr, ctx.Err())
 }
 
 func (m *Manager) Status(w io.Writer) error {
@@ -188,7 +213,10 @@ func (m *Manager) AppStatus(name string, w io.Writer) error {
 	return printAppStatus(w, cfg, *app, current.PauseAllDeployments)
 }
 
-func (m *Manager) Remove(name string) error {
+func (m *Manager) Remove(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	unlock, err := state.TryLock()
 	if err != nil {
 		return err
@@ -216,8 +244,22 @@ func (m *Manager) Remove(name string) error {
 
 	logger.Info(name + ": Removing application")
 
+	// pause before stopping containers so failures cannot resume automation
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	appState, err := current.GetAppState(name)
+	if err != nil {
+		return err
+	}
+	appState.Paused = true
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+
 	// remove running containers
-	err = docker.Down(context.Background(), appConfig)
+	err = docker.Down(ctx, appConfig)
 	if err != nil {
 		return err
 	}
@@ -225,15 +267,11 @@ func (m *Manager) Remove(name string) error {
 	if err := networking.RemoveFromNetwork(name); err != nil {
 		return fmt.Errorf("could not remove %q from network: %w", name, err)
 	}
-	if err := caddy.ReloadIfRunning(); err != nil {
+	if err := caddy.ReloadIfRunning(ctx); err != nil {
 		return fmt.Errorf("failed to reload caddy: %w", err)
 	}
 
 	// remove app from state
-	current, err := state.ReadState()
-	if err != nil {
-		return err
-	}
 	if err := current.RemoveApp(name); err != nil {
 		return err
 	}
@@ -263,18 +301,21 @@ func (m *Manager) Remove(name string) error {
 		return err
 	}
 
-	// write the removals at the end
-	if err := current.WriteState(); err != nil {
-		return err
-	}
+	// unregister before removing the paused state
 	if err := m.config.WriteConfig(); err != nil {
 		return err
 	}
-	logger.Success(name + ": Removed application; persistent data preserved")
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	logger.Success(name + ": Removed application; Kinfra data directory and Docker volumes were not deleted")
 	return nil
 }
 
-func (m *Manager) Down(name string) error {
+func (m *Manager) Down(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	unlock, err := state.TryLock()
 	if err != nil {
 		return err
@@ -307,7 +348,7 @@ func (m *Manager) Down(name string) error {
 	}
 	logger.Info(name + ": Automatic deployments paused")
 
-	err = docker.Down(context.Background(), appConfig)
+	err = docker.Down(ctx, appConfig)
 	if err != nil {
 		return err
 	}
@@ -321,7 +362,7 @@ func (m *Manager) Down(name string) error {
 	if err := networking.RemoveFromNetwork(name); err != nil {
 		return fmt.Errorf("could not remove %q from network: %w", name, err)
 	}
-	if err := caddy.ReloadIfRunning(); err != nil {
+	if err := caddy.ReloadIfRunning(ctx); err != nil {
 		return fmt.Errorf("failed to reload caddy: %w", err)
 	}
 
@@ -329,7 +370,7 @@ func (m *Manager) Down(name string) error {
 	return nil
 }
 
-func (m *Manager) EditEnvFile(name string, noDeploy bool) error {
+func (m *Manager) EditEnvFile(ctx context.Context, name string, noDeploy bool) error {
 	// editing env file
 	envPath, err := util.GetEnvPath(name)
 	if err != nil {
@@ -354,15 +395,6 @@ func (m *Manager) EditEnvFile(name string, noDeploy bool) error {
 	}
 
 	appState, err := current.GetAppState(name)
-	if err != nil {
-		return err
-	}
-
-	if err = m.refreshConfig(); err != nil {
-		return err
-	}
-
-	appConfig, err := m.config.GetConfig(name)
 	if err != nil {
 		return err
 	}
@@ -394,14 +426,37 @@ func (m *Manager) EditEnvFile(name string, noDeploy bool) error {
 		return nil
 	}
 
-	// acqurire lock here (to not block if user awaits awhile to edit/approve)
+	// lock only the optional redeployment
 	unlock, err := state.TryLock()
 	if err != nil {
-		return err
+		return fmt.Errorf("environment file saved, but app %q was not redeployed: %w", name, err)
 	}
 	defer unlock()
 
-	return m.deployLocked(appConfig, appState.DeployedCommit, PreservePause)
+	latest, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	latestApp, err := latest.GetAppState(name)
+	if err != nil {
+		return err
+	}
+	if latestApp.DeployedCommit != appState.DeployedCommit ||
+		latestApp.Status != appState.Status ||
+		latestApp.Paused != appState.Paused ||
+		latest.PauseAllDeployments != current.PauseAllDeployments {
+		return fmt.Errorf("environment file saved, but app %q deployment or pause state changed while confirming; redeployment skipped", name)
+	}
+
+	if err = m.refreshConfig(); err != nil {
+		return err
+	}
+	appConfig, err := m.config.GetConfig(name)
+	if err != nil {
+		return err
+	}
+
+	return m.deployLocked(ctx, appConfig, latestApp.DeployedCommit, PreservePause)
 }
 
 func (m *Manager) Logs(ctx context.Context, name string, services []string, options docker.LogsOptions, stdout, stderr io.Writer) error {

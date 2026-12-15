@@ -3,16 +3,27 @@ package git
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/kylecarey2/kinfra/internal/logger"
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
+const (
+	remoteCheckTimeout  = time.Minute
+	transferTimeout     = 5 * time.Minute
+	localCommandTimeout = 10 * time.Second
+)
+
 func GetBranchCommit(ctx context.Context, url string, branch string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, remoteCheckTimeout)
+	defer cancel()
+
 	// parse URL
 	repo, err := util.ParseGithubUrl(url)
 	if err != nil {
@@ -32,7 +43,7 @@ func GetBranchCommit(ctx context.Context, url string, branch string) (string, er
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			stderr = exitErr.Stderr
 		}
-		return "", remoteError("ls-remote", err, stderr)
+		return "", remoteError("ls-remote", errors.Join(err, ctx.Err()), stderr)
 	}
 
 	logger.Debug(string(output))
@@ -47,6 +58,9 @@ func GetBranchCommit(ctx context.Context, url string, branch string) (string, er
 }
 
 func Clone(ctx context.Context, url string, dest string) error {
+	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+
 	// parse URL
 	repo, err := util.ParseGithubUrl(url)
 	if err != nil {
@@ -63,7 +77,7 @@ func Clone(ctx context.Context, url string, dest string) error {
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return remoteError("clone", err, output)
+		return remoteError("clone", errors.Join(err, ctx.Err()), output)
 	}
 	logger.Debug(string(output))
 
@@ -71,6 +85,9 @@ func Clone(ctx context.Context, url string, dest string) error {
 }
 
 func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+
 	// fetch the commit
 	fetch := newRemoteCommand(
 		ctx,
@@ -83,41 +100,56 @@ func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
 
 	output, err := fetch.CombinedOutput()
 	if err != nil {
-		return remoteError("fetch", err, output)
+		return remoteError("fetch", errors.Join(err, ctx.Err()), output)
 	}
 	logger.Debug(string(output))
 
-	// checkout commit locally
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// finish local checkout before handling cancellation so git can release its index lock
+	err = CheckoutLocalCommit(context.WithoutCancel(ctx), repoPath, "FETCH_HEAD")
+	return errors.Join(err, ctx.Err())
+}
+
+func CheckoutLocalCommit(ctx context.Context, repoPath string, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, localCommandTimeout)
+	defer cancel()
+
 	checkout := newRemoteCommand(
 		ctx,
 		"-C", repoPath,
 		"checkout",
 		"--force",
 		"--detach",
-		"FETCH_HEAD",
+		commit,
 	)
 
-	output, err = checkout.CombinedOutput()
+	output, err := checkout.CombinedOutput()
 	if err != nil {
-		return remoteError("checkout", err, output)
+		return remoteError("checkout", errors.Join(err, ctx.Err()), output)
 	}
 	logger.Debug(string(output))
 
 	return nil
 }
 
-func GetCurrentCommit(repoPath string) (string, error) {
+func GetCurrentCommit(ctx context.Context, repoPath string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, localCommandTimeout)
+	defer cancel()
+
 	// create command
-	cmd := exec.Command(
-		"git",
+	cmd := exec.CommandContext(
+		ctx, "git",
 		"-C", repoPath,
 		"rev-parse",
 		"HEAD",
 	)
 
+	cmd.WaitDelay = 5 * time.Second
 	output, err := cmd.Output()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("git rev-parse failed: %w", errors.Join(err, ctx.Err()))
 	}
 
 	logger.Debug(string(output))
@@ -151,6 +183,7 @@ func newRemoteCommand(ctx context.Context, args ...string) *exec.Cmd {
 	// create command and return it
 	cmd := exec.CommandContext(ctx, "git", append(options, args...)...)
 	cmd.Env = env
+	cmd.WaitDelay = 5 * time.Second
 	return cmd
 }
 

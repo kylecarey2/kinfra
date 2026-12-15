@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,7 +14,11 @@ import (
 )
 
 func NetworkExists(ctx context.Context, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+
 	cmd := exec.CommandContext(ctx, "docker", "network", "ls", "--format", "{{.Name}}")
+	cmd.WaitDelay = commandWaitDelay
 	cmd.Env = util.WithoutGitCredentials(os.Environ())
 
 	// keep diagnostics out of the names being matched
@@ -21,7 +26,7 @@ func NetworkExists(ctx context.Context, name string) (bool, error) {
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {
-		return false, fmt.Errorf("network ls failed: %w\n%s", err, strings.TrimSpace(string(output)+"\n"+stderr.String()))
+		return false, fmt.Errorf("network ls failed: %w\n%s", errors.Join(err, ctx.Err()), strings.TrimSpace(string(output)+"\n"+stderr.String()))
 	}
 	logger.Debug(stderr.String())
 
@@ -35,7 +40,11 @@ func NetworkExists(ctx context.Context, name string) (bool, error) {
 }
 
 func CreateNetwork(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+
 	cmd := exec.CommandContext(ctx, "docker", "network", "create", "--", name)
+	cmd.WaitDelay = commandWaitDelay
 	cmd.Env = util.WithoutGitCredentials(os.Environ())
 
 	logger.Info("Creating Docker network: " + name)
@@ -48,7 +57,7 @@ func CreateNetwork(ctx context.Context, name string) error {
 		output, err = cmd.CombinedOutput()
 	}
 	if err != nil {
-		return fmt.Errorf("network create failed: %w\n%s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("network create failed: %w\n%s", errors.Join(err, ctx.Err()), strings.TrimSpace(string(output)))
 	}
 
 	logger.Success("Created Docker network: " + name)

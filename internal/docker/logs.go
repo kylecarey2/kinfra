@@ -65,6 +65,7 @@ func Logs(ctx context.Context, cfg config.AppConfig, services []string, options 
 	args = append(args, services...)
 
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = commandWaitDelay
 	cmd.Dir = appPath
 	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
 		"KINFRA_ENV_FILE="+envPath,
@@ -74,7 +75,7 @@ func Logs(ctx context.Context, cfg config.AppConfig, services []string, options 
 
 	if err := cmd.Run(); err != nil {
 
-		return fmt.Errorf("app %q compose logs failed: %w", cfg.Name, err)
+		return fmt.Errorf("app %q compose logs failed: %w", cfg.Name, errors.Join(err, ctx.Err()))
 	}
 	return nil
 }

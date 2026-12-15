@@ -78,6 +78,7 @@ func checkDependency(ctx context.Context, name string, args []string, hint strin
 
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = WithoutGitCredentials(os.Environ())
+	cmd.WaitDelay = 5 * time.Second
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if ctx.Err() != nil {

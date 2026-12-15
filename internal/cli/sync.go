@@ -14,6 +14,6 @@ var SyncCommand = cobra.Command{
 			return err
 		}
 
-		return appManager.Sync()
+		return appManager.Sync(cmd.Context())
 	},
 }

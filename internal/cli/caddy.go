@@ -34,7 +34,7 @@ var CaddyCommand = cobra.Command{
 
 		switch args[0] {
 		case "reload":
-			return caddy.Reload()
+			return caddy.Reload(cmd.Context())
 		case "up":
 			return caddy.Up(cmd.Context())
 		case "down":
@@ -43,7 +43,7 @@ var CaddyCommand = cobra.Command{
 			status := caddy.Status(cmd.Context())
 			logger.Info("Caddy status: " + status)
 		case "edit":
-			return caddy.EditCaddyfile(noReload)
+			return caddy.EditCaddyfile(cmd.Context(), noReload)
 		}
 
 		return nil

@@ -22,7 +22,7 @@ var DeployCommand = cobra.Command{
 			return err
 		}
 
-		return appManager.Deploy(args[0], strings.TrimSpace(commit))
+		return appManager.Deploy(cmd.Context(), args[0], strings.TrimSpace(commit))
 	},
 }
 

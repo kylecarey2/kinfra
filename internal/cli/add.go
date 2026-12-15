@@ -24,7 +24,7 @@ var AddCommand = cobra.Command{
 			envFile = ""
 		}
 
-		return appManager.Add(args[0], envFile)
+		return appManager.Add(cmd.Context(), args[0], envFile)
 	},
 }
 

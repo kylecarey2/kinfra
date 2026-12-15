@@ -18,7 +18,7 @@ var EnvCommand = cobra.Command{
 			return err
 		}
 
-		return appManager.EditEnvFile(args[0], noDeploy)
+		return appManager.EditEnvFile(cmd.Context(), args[0], noDeploy)
 	},
 }
 

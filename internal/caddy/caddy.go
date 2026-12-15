@@ -39,7 +39,7 @@ func CreateProxy(app config.AppConfig) (string, error) {
 	return path, nil
 }
 
-func UpdateProxy(app config.AppConfig) error {
+func UpdateProxy(ctx context.Context, app config.AppConfig) error {
 	path, err := util.GetCaddyAppPath(app.Name)
 	if err != nil {
 		return err
@@ -67,7 +67,7 @@ func UpdateProxy(app config.AppConfig) error {
 		}
 	}
 
-	if err := ReloadIfRunning(); err != nil {
+	if err := ReloadIfRunning(ctx); err != nil {
 		// restore the file so a later reload cannot apply a rejected configuration
 		var restoreErr error
 		if existed {
@@ -89,18 +89,18 @@ func UpdateProxy(app config.AppConfig) error {
 	return nil
 }
 
-func Reload() error {
+func Reload(ctx context.Context) error {
 	logger.Info("Reloading Caddy proxy configuration")
-	if err := docker.ReloadCaddyCommand(context.Background()); err != nil {
+	if err := docker.ReloadCaddyCommand(ctx); err != nil {
 		return err
 	}
 	logger.Success("Reloaded Caddy proxy configuration")
 	return nil
 }
 
-func ReloadIfRunning() error {
+func ReloadIfRunning(ctx context.Context) error {
 	logger.Debug("Checking whether Caddy is running before reloading proxy configuration")
-	running, err := docker.IsCaddyRunning(context.Background())
+	running, err := docker.IsCaddyRunning(ctx)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func ReloadIfRunning() error {
 		logger.Warn("Caddy is not running; run kinfra caddy up to apply the current proxy configuration")
 		return nil
 	}
-	return Reload()
+	return Reload(ctx)
 }
 
 func Up(ctx context.Context) error {
@@ -143,7 +143,7 @@ func Status(ctx context.Context) string {
 	return "running"
 }
 
-func EditCaddyfile(noReload bool) error {
+func EditCaddyfile(ctx context.Context, noReload bool) error {
 	base, err := util.GetCaddyPath()
 	if err != nil {
 		return err
@@ -185,7 +185,7 @@ func EditCaddyfile(noReload bool) error {
 		return nil
 	}
 
-	return ReloadIfRunning()
+	return ReloadIfRunning(ctx)
 }
 
 func generateProxyContent(app config.AppConfig) ([]byte, error) {

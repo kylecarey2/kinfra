@@ -14,6 +14,9 @@ import (
 )
 
 func Deploy(ctx context.Context, cfg config.AppConfig) error {
+	ctx, cancel := context.WithTimeout(ctx, deployTimeout)
+	defer cancel()
+
 	// get paths
 	appPath, err := util.GetAppPath(cfg.Name)
 	if err != nil {
@@ -42,7 +45,7 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 	args := []string{"compose", "-f", "./" + cfg.Compose}
 	if cfg.Network != nil && len(cfg.Network.Proxies) > 0 {
 		logger.Info(cfg.Name + ": Preparing Compose networking override")
-		overridePath, err := CreateComposeOverride(cfg)
+		overridePath, err := CreateComposeOverride(ctx, cfg)
 		if err != nil {
 			return err
 		}
@@ -57,6 +60,7 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 
 	logger.Info(cfg.Name + ": Starting containers and waiting for startup")
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = commandWaitDelay
 
 	cmd.Dir = appPath // run this command in the directory of the app
 
@@ -73,7 +77,7 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 		output, err = cmd.CombinedOutput()
 	}
 	if err != nil {
-		return fmt.Errorf("compose deployment failed: %w\n%s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("compose deployment failed: %w\n%s", errors.Join(err, ctx.Err()), strings.TrimSpace(string(output)))
 	}
 
 	// keep the previous override until startup succeeds when disabling networking
@@ -90,6 +94,9 @@ func Deploy(ctx context.Context, cfg config.AppConfig) error {
 }
 
 func Down(ctx context.Context, cfg config.AppConfig) error {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+
 	appPath, err := util.GetAppPath(cfg.Name)
 	if err != nil {
 		return err
@@ -128,6 +135,7 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 	)
 
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = commandWaitDelay
 	cmd.Dir = appPath
 	cmd.Env = append(util.WithoutGitCredentials(os.Environ()),
 		"KINFRA_ENV_FILE="+envPath,
@@ -143,7 +151,7 @@ func Down(ctx context.Context, cfg config.AppConfig) error {
 		output, err = cmd.CombinedOutput()
 	}
 	if err != nil {
-		return fmt.Errorf("compose shutdown failed: %w\n%s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("compose shutdown failed: %w\n%s", errors.Join(err, ctx.Err()), strings.TrimSpace(string(output)))
 	}
 
 	logger.Success(cfg.Name + ": Stopped containers")
