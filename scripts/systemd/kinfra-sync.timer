@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically sync Kinfra applications
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=2min
+AccuracySec=15s
+Unit=kinfra-sync.service
+
+[Install]
+WantedBy=timers.target
