@@ -104,17 +104,28 @@ func CheckoutCommit(ctx context.Context, repoPath string, commit string) error {
 	}
 	logger.Debug(string(output))
 
-	// checkout commit locally
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// finish local checkout before handling cancellation so git can release its index lock
+	err = CheckoutLocalCommit(context.WithoutCancel(ctx), repoPath, "FETCH_HEAD")
+	return errors.Join(err, ctx.Err())
+}
+
+func CheckoutLocalCommit(ctx context.Context, repoPath string, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, localCommandTimeout)
+	defer cancel()
+
 	checkout := newRemoteCommand(
 		ctx,
 		"-C", repoPath,
 		"checkout",
 		"--force",
 		"--detach",
-		"FETCH_HEAD",
+		commit,
 	)
 
-	output, err = checkout.CombinedOutput()
+	output, err := checkout.CombinedOutput()
 	if err != nil {
 		return remoteError("checkout", errors.Join(err, ctx.Err()), output)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kylecarey2/kinfra/internal/caddy"
@@ -25,7 +26,7 @@ const (
 	ResumeAutomation
 )
 
-func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit string, pausePolicy PausePolicy) error {
+func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit string, pausePolicy PausePolicy) (retErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -75,6 +76,23 @@ func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit
 		return err
 	}
 
+	previousCommit, err := git.GetCurrentCommit(ctx, appPath)
+	if err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	accepted := false
+	defer func() {
+		if accepted {
+			return
+		}
+		// allow bounded local recovery even when the deployment was cancelled
+		if err := git.CheckoutLocalCommit(context.WithoutCancel(ctx), appPath, previousCommit); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("restore previous checkout for app %q: %w", cfg.Name, err))
+			return
+		}
+		logger.Warn(cfg.Name + ": Rejected deployment; restored previous checkout " + formatCommit(previousCommit))
+	}()
+
 	// checkout the commit
 	if err := git.CheckoutCommit(ctx, appPath, commit); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
@@ -99,12 +117,21 @@ func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit
 	if err := util.ValidateRepositoryFile(appPath, cfg.Compose); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	if err := m.config.UpdateConfig(cfg); err != nil {
+	candidateConfig := &config.Config{Apps: slices.Clone(m.config.Apps)}
+	if err := candidateConfig.UpdateConfig(cfg); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	if err := m.config.WriteConfig(); err != nil {
+	if err := docker.ValidateCompose(ctx, cfg); err != nil {
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	if err := candidateConfig.WriteConfig(); err != nil {
+		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+	m.config = candidateConfig
+	accepted = true
 
 	// deploy with docker
 	if err := docker.Deploy(ctx, cfg); err != nil {

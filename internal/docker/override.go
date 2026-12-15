@@ -16,6 +16,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func ValidateCompose(ctx context.Context, app config.AppConfig) error {
+	var override []byte
+	if app.Network != nil && len(app.Network.Proxies) > 0 {
+		var err error
+		override, err = generateOverrideContent(ctx, app)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := readComposeConfig(ctx, app, override)
+	return err
+}
+
 func CreateComposeOverride(ctx context.Context, app config.AppConfig) (string, error) {
 	// get compose override content
 	content, err := generateOverrideContent(ctx, app)
