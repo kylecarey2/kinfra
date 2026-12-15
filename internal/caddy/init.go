@@ -11,7 +11,7 @@ import (
 
 const composeFile = "compose.yaml"
 
-func Bootstrap(ctx context.Context) error {
+func Bootstrap(ctx context.Context, caddyUp bool) error {
 	base, err := util.GetCaddyPath()
 	if err != nil {
 		return err
@@ -42,6 +42,10 @@ func Bootstrap(ctx context.Context) error {
 	}
 
 	logger.Debug("Prepared Caddy configuration in " + base)
+
+	if !caddyUp {
+		return nil
+	}
 
 	return Up(ctx)
 }

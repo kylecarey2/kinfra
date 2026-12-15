@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var caddyUp bool
+
 var InitCommand = cobra.Command{
 	Use:   "init",
 	Short: "Initialize kinfra dependencies, directories, and the shared Docker network",
@@ -31,12 +33,19 @@ var InitCommand = cobra.Command{
 		if err := networking.CreateNetwork(cmd.Context()); err != nil {
 			return err
 		}
-		logger.Info("Preparing Caddy configuration and starting Caddy")
-		if err := caddy.Bootstrap(cmd.Context()); err != nil {
+		logger.Info("Preparing Caddy configuration")
+		if err := caddy.Bootstrap(cmd.Context(), caddyUp); err != nil {
 			return err
+		}
+		if !caddyUp {
+			logger.Info("Caddy startup was not requested; run kinfra caddy up when ports 80 and 443 are available")
 		}
 
 		logger.Success("Kinfra initialized. Existing files and deployments were left unchanged")
 		return nil
 	},
+}
+
+func init() {
+	InitCommand.Flags().BoolVar(&caddyUp, "caddy-up", false, "start caddy on initialization")
 }
