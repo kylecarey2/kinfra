@@ -244,6 +244,20 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 
 	logger.Info(name + ": Removing application")
 
+	// pause before stopping containers so failures cannot resume automation
+	current, err := state.ReadState()
+	if err != nil {
+		return err
+	}
+	appState, err := current.GetAppState(name)
+	if err != nil {
+		return err
+	}
+	appState.Paused = true
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+
 	// remove running containers
 	err = docker.Down(ctx, appConfig)
 	if err != nil {
@@ -258,10 +272,6 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 	}
 
 	// remove app from state
-	current, err := state.ReadState()
-	if err != nil {
-		return err
-	}
 	if err := current.RemoveApp(name); err != nil {
 		return err
 	}
@@ -291,14 +301,14 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 		return err
 	}
 
-	// write the removals at the end
-	if err := current.WriteState(); err != nil {
-		return err
-	}
+	// unregister before removing the paused state
 	if err := m.config.WriteConfig(); err != nil {
 		return err
 	}
-	logger.Success(name + ": Removed application; persistent data preserved")
+	if err := current.WriteState(); err != nil {
+		return err
+	}
+	logger.Success(name + ": Removed application; Kinfra data directory and Docker volumes were not deleted")
 	return nil
 }
 

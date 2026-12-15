@@ -22,6 +22,7 @@ var RemoveCommand = cobra.Command{
 
 		name := args[0]
 
+		logger.Warn("Removal deletes the checkout and saved env file, including any bind-mounted data inside the checkout. Kinfra data directories and Docker volumes are kept.")
 		ans, err := logger.Prompt("Confirm removal of '" + name + "' (y/n): ")
 		if err != nil {
 			return err
