@@ -110,7 +110,13 @@ func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit
 		err = fmt.Errorf("app name cannot change from %q to %q", cfg.Name, newConfig.Name)
 		return errors.Join(err, writeFailedDeployment(current, appState))
 	}
-	cfg.Branch = newConfig.Branch
+	// keep watching the current branch until deployment succeeds
+	if cfg.Branch != newConfig.Branch {
+		if _, err := git.GetBranchCommit(ctx, cfg.URL, newConfig.Branch); err != nil {
+			err = fmt.Errorf("app %q new branch %q: %w", cfg.Name, newConfig.Branch, err)
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+	}
 	cfg.Compose = newConfig.Compose
 	cfg.Network = newConfig.Network
 
@@ -145,6 +151,20 @@ func (m *Manager) deployLocked(ctx context.Context, cfg config.AppConfig, commit
 	if err := caddy.UpdateProxy(ctx, cfg); err != nil {
 		err = fmt.Errorf("failed to update proxy configuration for %q: %w", cfg.Name, err)
 		return errors.Join(err, writeFailedDeployment(current, appState))
+	}
+
+	if cfg.Branch != newConfig.Branch {
+		cfg.Branch = newConfig.Branch
+		promotedConfig := &config.Config{Apps: slices.Clone(m.config.Apps)}
+		if err := promotedConfig.UpdateConfig(cfg); err != nil {
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+		if err := promotedConfig.WriteConfig(); err != nil {
+			err = fmt.Errorf("containers deployed, but app %q watched branch could not be saved: %w", cfg.Name, err)
+			return errors.Join(err, writeFailedDeployment(current, appState))
+		}
+		m.config = promotedConfig
+		logger.Info(cfg.Name + ": Now watching branch " + cfg.Branch)
 	}
 
 	// write new state
