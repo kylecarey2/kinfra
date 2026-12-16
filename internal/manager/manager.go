@@ -47,7 +47,7 @@ func NewManager() (*Manager, error) {
 	}, nil
 }
 
-func (m *Manager) Add(ctx context.Context, url string, envPath string) error {
+func (m *Manager) Add(ctx context.Context, url string, envPath string, deploy bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (m *Manager) Add(ctx context.Context, url string, envPath string) error {
 		return err
 	}
 
-	return m.addLocked(ctx, url, envPath)
+	return m.addLocked(ctx, url, envPath, deploy)
 }
 
 func (m *Manager) Deploy(ctx context.Context, name string, targetCommit string) error {
