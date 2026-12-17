@@ -1,17 +1,19 @@
-# Example kinfra.yaml file for development reference
-
+# Kygle deployment example. Put kinfra.yaml at the root of the app's repo.
 name: kygle
 branch: main
 compose: compose.yaml
 
-# if empty, don't do anything for network
+# Omit network for apps that don't need Caddy routes.
+# Each route targets a Compose service and its container port, not a host port.
 network:
   proxies:
-    - domain: kygle.xyz # can have multiple of these if multiple services need exposed
+    # No path means this is the fallback for kygle.xyz.
+    - domain: kygle.xyz
+      service: frontend
       port: 80
-      service: frontend # specify the service under services in compose.yaml to expose
 
-    - domain: kygle.xyz # can have multiple of these if multiple services need exposed
+    # Matches /api and /api/* before the fallback, without stripping /api.
+    - domain: kygle.xyz
+      service: backend
       port: 8000
-      service: backend # specify the service under services in compose.yaml to expose
-      path: /api # route path specific traffic to this service
+      path: /api
