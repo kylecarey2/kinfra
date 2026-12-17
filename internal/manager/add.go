@@ -18,7 +18,7 @@ import (
 	"github.com/kylecarey2/kinfra/internal/util"
 )
 
-func (m *Manager) addLocked(ctx context.Context, url string, envPath string) (retErr error) {
+func (m *Manager) addLocked(ctx context.Context, url string, envPath string, deploy bool) (retErr error) {
 	timeStart := time.Now()
 	logger.Info("Adding application")
 
@@ -118,6 +118,7 @@ func (m *Manager) addLocked(ctx context.Context, url string, envPath string) (re
 	if err := current.UpsertAppState(state.AppState{
 		Name:          cfg.Name,
 		Status:        state.Pending,
+		Paused:        !deploy,
 		StartedAt:     timeStart,
 		TargetCommit:  commit,
 		InitialCommit: commit,
@@ -136,6 +137,12 @@ func (m *Manager) addLocked(ctx context.Context, url string, envPath string) (re
 	registered = true
 	if err := current.WriteState(); err != nil {
 		return fmt.Errorf("app %q registered, but initial state could not be saved: %w", cfg.Name, err)
+	}
+
+	if !deploy {
+		logger.Success(cfg.Name + ": Registered application; automatic deployments paused")
+		logger.Info("Run kinfra deploy " + cfg.Name + " when ready to deploy")
+		return nil
 	}
 
 	logger.Info(cfg.Name + ": Deploying containers")

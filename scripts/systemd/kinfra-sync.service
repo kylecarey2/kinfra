@@ -1,0 +1,26 @@
+[Unit]
+Description=Sync Kinfra applications
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@HOME@
+Environment="HOME=@HOME@"
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+Environment=NO_COLOR=1
+# use the system daemon even if an interactive docker context changes
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+Environment=DOCKER_CONTEXT=default
+EnvironmentFile=-@HOME@/.kinfra/auth.env
+UMask=0077
+ExecStart=/usr/local/bin/kinfra sync
+# sync deploys apps sequentially so allow time for several builds
+# increase with a systemd drop-in if the fleet outgrows this budget
+TimeoutStartSec=2h
+# allow cancellation and bounded local git operations to finish before killing
+TimeoutStopSec=90s
+StandardOutput=journal
+StandardError=journal
