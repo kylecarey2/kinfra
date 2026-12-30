@@ -1,0 +1,25 @@
+name: Run Tests
+
+on: pull_request # just run when PR is open
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod" # reads kinfra go.mod file for right go versoin
+          cache: true # seems beneficial
+
+      - name: Run tests
+        run: go test -v -race ./...
+
+      - name: Go vet
+        run: go vet -v ./...
