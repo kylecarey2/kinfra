@@ -22,6 +22,14 @@ import (
 
 const failedDeploymentCooldown = 15 * time.Minute
 
+type syncDecision int
+
+const (
+	syncDeploy syncDecision = iota
+	syncUnchanged
+	syncCoolingDown
+)
+
 type Manager struct {
 	config *config.Config
 }
@@ -159,18 +167,12 @@ func (m *Manager) Sync(ctx context.Context) error {
 
 		}
 
-		if appState.Status == state.Deployed &&
-			appState.DeployedCommit == commit {
+		switch decideSync(appState, commit, time.Now()) {
+		case syncUnchanged:
 			logger.Debug(app.Name + ": No changes found")
 			unchanged++
 			continue
-		}
-
-		// cooldown handling (why continually fail?)
-		if appState.Status == state.Failed &&
-			appState.TargetCommit == commit &&
-			!appState.FailedAt.IsZero() &&
-			time.Since(appState.FailedAt) < failedDeploymentCooldown {
+		case syncCoolingDown:
 			logger.Debug(app.Name + ": Skipped because this commit is cooling down after a failed deployment")
 			coolingDown++
 			continue
@@ -186,6 +188,17 @@ func (m *Manager) Sync(ctx context.Context) error {
 
 	logger.Info(fmt.Sprintf("Sync finished: %d deployed, %d unchanged, %d paused, %d cooling down, %d failed", deployed, unchanged, paused, coolingDown, failed))
 	return errors.Join(globalErr, ctx.Err())
+}
+
+func decideSync(app *state.AppState, commit string, now time.Time) syncDecision {
+	if app.Status == state.Deployed && app.DeployedCommit == commit {
+		return syncUnchanged
+	}
+	if app.Status == state.Failed && app.TargetCommit == commit &&
+		!app.FailedAt.IsZero() && now.Sub(app.FailedAt) < failedDeploymentCooldown {
+		return syncCoolingDown
+	}
+	return syncDeploy
 }
 
 func (m *Manager) Status(w io.Writer) error {
